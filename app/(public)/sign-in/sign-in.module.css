@@ -1,0 +1,512 @@
+/*
+ * Sign-in page, built from docs/design/sign-in-design-K.html.
+ *
+ * Motion rule: every element's base style is its final, visible state.
+ * Animations only add the entrance ("from" keyframes + fill-mode both) and
+ * the repeating effects, and all of them are switched off for
+ * prefers-reduced-motion.
+ */
+
+/* ---------- Page layout ---------- */
+
+.page {
+  position: relative;
+  isolation: isolate;
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 430px);
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas:
+    "logo contact"
+    "hero card"
+    ". ."
+    "footer footer";
+  column-gap: 48px;
+  padding: 64px 64px 28px;
+  background: #161616;
+  color: #ffffff;
+  color-scheme: dark;
+  font-family: var(--font-instrument-sans), Helvetica, Arial, sans-serif;
+}
+
+.logo {
+  grid-area: logo;
+  align-self: start;
+  width: 300px;
+  height: auto;
+  margin-top: 8px;
+}
+
+.contact {
+  grid-area: contact;
+  justify-self: end;
+  align-self: start;
+}
+
+.hero {
+  grid-area: hero;
+  align-self: start;
+  max-width: 600px;
+  margin-top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--font-inter-tight), Helvetica, Arial, sans-serif;
+  font-size: clamp(48px, 5vw, 64px);
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -1.5px;
+  color: #ffffff;
+}
+
+.headlineLight {
+  font-weight: 300;
+}
+
+.tagline {
+  margin: 0;
+  max-width: 460px;
+  font-size: 18px;
+  line-height: 1.64;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.footer {
+  grid-area: footer;
+  justify-self: end;
+  margin: 32px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* ---------- Background: red glow and decorative chart ---------- */
+
+.glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    70% 55% at 38% 100%,
+    rgba(233, 29, 39, 0.42),
+    rgba(104, 13, 17, 0.18) 45%,
+    transparent 75%
+  );
+  animation: glow 5s ease-in-out infinite;
+}
+
+.chart {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Lines draw themselves in. Base state: fully drawn. */
+.trace {
+  stroke-dasharray: 1;
+  animation: trace 2s cubic-bezier(0.65, 0, 0.35, 1) 0.2s both;
+}
+
+/* Electric pulse along a line. A short dash that rests past the line's end. */
+.pulse {
+  stroke-dasharray: 0.08 1.2;
+  stroke-dashoffset: -1;
+  filter: drop-shadow(0 0 6px #ff3b45) drop-shadow(0 0 14px #e91d27);
+  animation: jolt 3.6s cubic-bezier(0.7, 0, 0.3, 1) 2.4s infinite;
+}
+
+/* White square markers: pop in once, then flash as the pulse passes.
+   Per-marker delays are set inline as "<pop delay>, <flash delay>". */
+.marker {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    pop 0.4s ease-out both,
+    flash 3.6s linear infinite;
+}
+
+/* ---------- Liquid glass (card and Contact IT pill) ---------- */
+
+.glass {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-backdrop-filter: blur(10px) saturate(190%) brightness(1.08);
+  backdrop-filter: blur(10px) saturate(190%) brightness(1.08);
+}
+
+/* Soft highlight that slowly drifts across the glass */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 45% at 22% 8%, rgba(255, 255, 255, 0.34), transparent 60%),
+    radial-gradient(40% 35% at 85% 100%, rgba(255, 255, 255, 0.12), transparent 70%);
+  animation: sheen 9s ease-in-out infinite;
+}
+
+/* Bright gradient rim: a 1.5px ring cut out with a mask */
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.85),
+    rgba(255, 255, 255, 0.08) 35%,
+    rgba(255, 255, 255, 0.04) 65%,
+    rgba(255, 255, 255, 0.55)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.card {
+  grid-area: card;
+  align-self: start;
+  margin-top: 72px;
+  border-radius: 32px;
+  padding: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03)),
+    rgba(22, 22, 22, 0.32);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.12),
+    0 30px 70px rgba(0, 0, 0, 0.5);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 100px;
+  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.5),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+/* No backdrop-filter support: use a solid dark tint so text stays readable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .card {
+    background: rgba(30, 30, 30, 0.94);
+  }
+
+  .pill {
+    background: rgba(48, 48, 48, 0.94);
+  }
+}
+
+/* ---------- Card contents ---------- */
+
+.cardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-inter-tight), Helvetica, Arial, sans-serif;
+  font-size: 38px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.subtitle,
+.enrol {
+  margin: 0;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.subtitle {
+  font-size: 16px;
+}
+
+.enrol {
+  font-size: 14px;
+}
+
+.enrol a {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.alert {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 120, 126, 0.55);
+  background: rgba(233, 29, 39, 0.2);
+  font-size: 14px;
+  line-height: 1.5;
+  color: #ffffff;
+}
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 54px;
+  border: none;
+  border-radius: 100px;
+  background: #ffffff;
+  color: #171717;
+  font-family: var(--font-instrument-sans), Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.button:disabled {
+  cursor: progress;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid rgba(23, 23, 23, 0.2);
+  border-top-color: #171717;
+  animation: spin 0.8s linear infinite;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Hover and focus ---------- */
+
+.lift {
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+
+.lift:not(:disabled):hover {
+  transform: translateY(-1px) scale(1.01);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.lift:focus-visible,
+.enrol a:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* ---------- Entrance ---------- */
+
+.rise {
+  animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* ---------- Keyframes ---------- */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  70% {
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes jolt {
+  0% {
+    stroke-dashoffset: 0.08;
+  }
+  55%,
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes flash {
+  0%,
+  100% {
+    fill: #ffffff;
+    filter: none;
+  }
+  4% {
+    fill: #ffd5d7;
+    filter: drop-shadow(0 0 8px #ff3b45);
+  }
+  12% {
+    fill: #ffffff;
+    filter: none;
+  }
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes sheen {
+  0%,
+  100% {
+    transform: translate(-8%, -4%);
+  }
+  50% {
+    transform: translate(8%, 4%);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Narrow screens: logo, card, then headline ---------- */
+
+@media (max-width: 899.98px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-areas:
+      "logo contact"
+      "card card"
+      "hero hero"
+      ". ."
+      "footer footer";
+    column-gap: 16px;
+    padding: 24px 20px 20px;
+  }
+
+  .logo {
+    width: 168px;
+    margin-top: 6px;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 520px;
+    margin-top: 40px;
+    padding: 32px 24px;
+    border-radius: 28px;
+  }
+
+  .title {
+    font-size: 32px;
+  }
+
+  .hero {
+    margin-top: 40px;
+  }
+
+  .headline {
+    font-size: 40px;
+    letter-spacing: -1px;
+  }
+
+  .tagline {
+    font-size: 16px;
+  }
+
+  .footer {
+    justify-self: start;
+  }
+
+  /* The chart would collide with the stacked content, so leave only the glow */
+  .chart {
+    display: none;
+  }
+}
+
+/* ---------- Reduced motion: no movement, everything simply shown ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .trace,
+  .marker,
+  .glow,
+  .glass::before,
+  .spinner {
+    animation: none !important;
+  }
+
+  .pulse {
+    display: none;
+  }
+
+  .lift {
+    transition: none;
+  }
+
+  .lift:not(:disabled):hover {
+    transform: none;
+  }
+}
