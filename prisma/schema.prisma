@@ -11,3 +11,262 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id            String           @id
+  name          String
+  email         String
+  emailVerified Boolean          @default(false)
+  image         String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  employee      EmployeeProfile?
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+enum SystemRole {
+  EMPLOYEE
+  PROJECT_MANAGER
+  DEPARTMENT_HEAD
+  HR
+  IT_ADMIN
+}
+
+enum ConnectorType {
+  JIRA
+  GITHUB
+  OUTLOOK
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TimesheetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum EntrySource {
+  MANUAL
+  JIRA
+  GITHUB
+  OUTLOOK
+}
+
+model Department {
+  id        String            @id @default(cuid())
+  name      String            @unique
+  headId    String?           @unique
+  head      EmployeeProfile?  @relation("DepartmentHead", fields: [headId], references: [id])
+  members   EmployeeProfile[] @relation("DepartmentMembers")
+  projects  Project[]
+  createdAt DateTime          @default(now())
+}
+
+// F2: created by HR before the employee ever signs in
+model EmployeeProfile {
+  id           String     @id @default(cuid())
+  employeeNo   String     @unique
+  fullName     String
+  email        String     @unique
+  jobTitle     String
+  systemRole   SystemRole @default(EMPLOYEE)
+  departmentId String
+  department   Department @relation("DepartmentMembers", fields: [departmentId], references: [id])
+  userId       String?    @unique // linked on first Microsoft sign-in
+  user         User?      @relation(fields: [userId], references: [id])
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  headOf            Department?         @relation("DepartmentHead")
+  managedProjects   Project[]           @relation("ProjectManager")
+  assignments       ProjectAssignment[] @relation("AssignedEmployee")
+  assignmentsMade   ProjectAssignment[] @relation("AssignedBy")
+  requestsFor       ConnectorRequest[]  @relation("RequestFor")
+  requestsMade      ConnectorRequest[]  @relation("RequestedBy")
+  requestsDecided   ConnectorRequest[]  @relation("DecidedBy")
+  connectorAccounts ConnectorAccount[]
+  timesheets        Timesheet[]         @relation("TimesheetOwner")
+  timesheetsDecided Timesheet[]         @relation("TimesheetDecider")
+  auditLogs         AuditLog[]
+}
+
+// Client (Surge Global) project
+model Project {
+  id             String              @id @default(cuid())
+  code           String              @unique // short code, matched in Outlook meeting titles
+  name           String
+  departmentId   String
+  department     Department          @relation(fields: [departmentId], references: [id])
+  managerId      String
+  manager        EmployeeProfile     @relation("ProjectManager", fields: [managerId], references: [id])
+  jiraProjectKey String? // the client's Jira project key
+  githubRepo     String? // the client's repo, "owner/name"
+  isActive       Boolean             @default(true)
+  createdAt      DateTime            @default(now())
+  assignments    ProjectAssignment[]
+  requests       ConnectorRequest[]
+  entries        TimesheetEntry[]
+}
+
+// F3 creates the row; F4 sets projectRole
+model ProjectAssignment {
+  id           String          @id @default(cuid())
+  projectId    String
+  project      Project         @relation(fields: [projectId], references: [id])
+  employeeId   String
+  employee     EmployeeProfile @relation("AssignedEmployee", fields: [employeeId], references: [id])
+  assignedById String
+  assignedBy   EmployeeProfile @relation("AssignedBy", fields: [assignedById], references: [id])
+  projectRole  String?
+  assignedAt   DateTime        @default(now())
+  roleSetAt    DateTime?
+
+  @@unique([projectId, employeeId])
+}
+
+// F5 creates it (PENDING); F6 approves or rejects it
+model ConnectorRequest {
+  id              String           @id @default(cuid())
+  employeeId      String
+  employee        EmployeeProfile  @relation("RequestFor", fields: [employeeId], references: [id])
+  projectId       String
+  project         Project          @relation(fields: [projectId], references: [id])
+  connector       ConnectorType
+  reason          String
+  status          RequestStatus    @default(PENDING)
+  requestedById   String
+  requestedBy     EmployeeProfile  @relation("RequestedBy", fields: [requestedById], references: [id])
+  decidedById     String?
+  decidedBy       EmployeeProfile? @relation("DecidedBy", fields: [decidedById], references: [id])
+  decidedAt       DateTime?
+  rejectionReason String?
+  createdAt       DateTime         @default(now())
+
+  @@index([status])
+}
+
+// Created when an employee connects an approved tool; tokens stored encrypted
+model ConnectorAccount {
+  id                String          @id @default(cuid())
+  employeeId        String
+  employee          EmployeeProfile @relation(fields: [employeeId], references: [id])
+  connector         ConnectorType
+  externalAccountId String
+  externalName      String?
+  jiraCloudId       String?
+  accessTokenEnc    String
+  refreshTokenEnc   String?
+  expiresAt         DateTime?
+  scopes            String?
+  connectedAt       DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([employeeId, connector])
+}
+
+// F7 and F8: one timesheet per employee per week
+model Timesheet {
+  id          String           @id @default(cuid())
+  employeeId  String
+  employee    EmployeeProfile  @relation("TimesheetOwner", fields: [employeeId], references: [id])
+  weekStart   DateTime         @db.Date
+  status      TimesheetStatus  @default(DRAFT)
+  submittedAt DateTime?
+  decidedById String?
+  decidedBy   EmployeeProfile? @relation("TimesheetDecider", fields: [decidedById], references: [id])
+  decidedAt   DateTime?
+  comment     String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  entries     TimesheetEntry[]
+
+  @@unique([employeeId, weekStart])
+}
+
+model TimesheetEntry {
+  id           String      @id @default(cuid())
+  timesheetId  String
+  timesheet    Timesheet   @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  projectId    String?
+  project      Project?    @relation(fields: [projectId], references: [id])
+  date         DateTime    @db.Date
+  hours        Decimal?    @db.Decimal(4, 2)
+  description  String
+  source       EntrySource @default(MANUAL)
+  sourceRef    String?
+  editedByUser Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@unique([timesheetId, source, sourceRef])
+}
+
+model AuditLog {
+  id         String          @id @default(cuid())
+  actorId    String
+  actor      EmployeeProfile @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String
+  details    Json?
+  createdAt  DateTime        @default(now())
+}
