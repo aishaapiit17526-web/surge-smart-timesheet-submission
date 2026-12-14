@@ -154,6 +154,7 @@ model Project {
   id             String              @id @default(cuid())
   code           String              @unique // short code, matched in Outlook meeting titles
   name           String
+  clientName     String? // the client company the project is for
   departmentId   String
   department     Department          @relation(fields: [departmentId], references: [id])
   managerId      String
