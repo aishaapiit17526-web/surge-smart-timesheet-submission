@@ -1,6 +1,9 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
+import { nextCookies } from "better-auth/next-js";
+import { isDevLoginEnabled } from "@/lib/dev-login";
+import { devLogin } from "@/lib/dev-login-plugin";
 import { prisma } from "@/lib/prisma";
 
 export const auth = betterAuth({
@@ -42,4 +45,10 @@ export const auth = betterAuth({
       },
     },
   },
+  plugins: [
+    // DEVELOPMENT ONLY: never registered unless isDevLoginEnabled() (see lib/dev-login.ts)
+    ...(isDevLoginEnabled() ? [devLogin()] : []),
+    // Lets server actions set the session cookie. Better Auth wants it last.
+    nextCookies(),
+  ],
 });

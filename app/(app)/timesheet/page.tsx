@@ -1,8 +1,13 @@
-export default function Page() {
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/layout/page-header";
+
+export const metadata: Metadata = { title: "My timesheet" };
+
+export default function TimesheetPage() {
   return (
-    <main className="p-8">
-      <h1 className="text-2xl font-semibold">F7 · My timesheet (Employee)</h1>
-      <p className="mt-2 text-gray-500">Coming soon.</p>
-    </main>
+    <PageHeader
+      title="My timesheet"
+      description="Log and submit your hours for the week."
+    />
   );
 }

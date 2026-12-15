@@ -9,6 +9,12 @@
 
 /* ---------- Page layout ---------- */
 
+/* The sign-in page is always dark, whatever theme is chosen in Settings.
+   This also darkens the area revealed when the page is over-scrolled. */
+:global(html):has(.page) {
+  background: #161616;
+}
+
 .page {
   position: relative;
   isolation: isolate;

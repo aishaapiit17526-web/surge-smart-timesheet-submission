@@ -1,0 +1,52 @@
+import type { ReactNode } from "react";
+import { AppBackground } from "@/components/layout/app-background";
+import { AppSidebar } from "@/components/layout/app-sidebar";
+import { getNavItems } from "@/lib/navigation";
+import { getSession, requireEmployee } from "@/lib/permissions";
+
+// Who is signed in decides what this layout shows, so there is no useful
+// static version to prerender. Navigations into it wait for the server.
+export const instant = false;
+
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  // Gets the session (auth.api.getSession with the request headers), then the
+  // employee profile. No session -> /sign-in; no profile -> /sign-in?error=not_enrolled
+  const employee = await requireEmployee();
+
+  // Everyone sees the employee menu for now; getNavItems filters by role
+  // once role-only items are added to lib/navigation.ts.
+  const nav = getNavItems(employee.systemRole);
+  // getSession() is cached, so this reuses the lookup requireEmployee() made.
+  // The signed-in account's email, or the profile's work email as a fallback.
+  const session = await getSession();
+  const profile = {
+    name: employee.fullName,
+    jobTitle: employee.jobTitle,
+    email: session?.user.email ?? employee.email,
+  };
+
+  return (
+    <>
+      <a
+        href="#main-content"
+        className="focus-ring bg-nav-active-bg text-ink shadow-nav-active sr-only z-50 rounded-full px-5 py-3 font-medium focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
+      >
+        Skip to content
+      </a>
+
+      <AppBackground />
+
+      <div className="desktop:flex-row desktop:items-start flex min-h-dvh flex-col gap-3 p-3">
+        <AppSidebar nav={nav} profile={profile} />
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="desktop:max-w-[1180px] desktop:px-8 desktop:pt-10 flex min-w-0 flex-1 flex-col gap-[22px] px-3 pt-4 pb-8 outline-none"
+        >
+          {children}
+        </main>
+      </div>
+    </>
+  );
+}

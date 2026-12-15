@@ -1,8 +1,8 @@
-export default function Page() {
-  return (
-    <main className="p-8">
-      <h1 className="text-2xl font-semibold">Dashboard</h1>
-      <p className="mt-2 text-gray-500">Coming soon.</p>
-    </main>
-  );
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/layout/page-header";
+
+export const metadata: Metadata = { title: "Dashboard" };
+
+export default function DashboardPage() {
+  return <PageHeader title="Dashboard" description="Your week at a glance." />;
 }

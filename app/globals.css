@@ -1,26 +1,261 @@
 @import "tailwindcss";
 
+/* Dark mode follows the "dark" class that next-themes puts on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Colours from docs/design/app-layout-employee.html.
+ * Light theme here, dark theme in .dark below.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Page */
+  --background: #e8e8ea;
+  --ink: #000000; /* headings and names */
+  --text: #171717; /* body text */
+  --sub: #5e5e5e; /* secondary text */
+  --row-line: rgba(0, 0, 0, 0.07);
+  --chip: rgba(0, 0, 0, 0.07);
+  --link: #680d11;
+  --brand: #e91d27;
+  /* For white text on red: the brand red gives 4.49:1, this gives 5.5:1 */
+  --brand-strong: #d0141e;
+  --focus: #680d11;
+
+  /* Sidebar */
+  --nav-text: #2a2a2a;
+  --nav-icon: #474747;
+  --nav-hover: rgba(0, 0, 0, 0.05);
+  --nav-active-bg: rgba(255, 255, 255, 0.95);
+  --nav-active-text: #680d11;
+  --nav-active-icon: #e91d27;
+  --nav-active-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(0, 0, 0, 0.06);
+  --profile-bg: rgba(0, 0, 0, 0.07);
+  --avatar-bg: #222222;
+  --avatar-text: #ffffff;
+  --badge-bg: var(--brand-strong);
+  --badge-text: #ffffff;
+
+  /* Glass panels */
+  --glass-bg: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.62),
+    rgba(255, 255, 255, 0.3) 55%,
+    rgba(255, 255, 255, 0.42)
+  );
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.05),
+    0 18px 48px rgba(60, 20, 20, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --glass-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 1),
+    rgba(255, 255, 255, 0.15) 35%,
+    rgba(255, 255, 255, 0.1) 65%,
+    rgba(255, 255, 255, 0.95)
+  );
+
+  /* Solid theme surface: popovers, and glass when blur isn't available or wanted */
+  --surface: #f5f5f6;
+  --popover-border: rgba(0, 0, 0, 0.08);
+  --popover-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+
+  /* Decorative background */
+  --glow-low: rgba(233, 29, 39, 0.3);
+  --glow-high: rgba(233, 29, 39, 0.2);
+  --guide-line: rgba(0, 0, 0, 0.05);
+  --curve: #b5b5b5;
+  --marker: #222222;
 }
 
+.dark {
+  --background: #121212;
+  --ink: #ffffff;
+  --text: #e8e8e8;
+  --sub: #ababab;
+  --row-line: rgba(255, 255, 255, 0.08);
+  --chip: rgba(255, 255, 255, 0.12);
+  --link: #ff7a80;
+  --focus: #ffffff;
+
+  --nav-text: #cfcfcf;
+  --nav-icon: #bdbdbd;
+  --nav-hover: rgba(255, 255, 255, 0.06);
+  --nav-active-bg: rgba(255, 255, 255, 0.14);
+  --nav-active-text: #ffffff;
+  --nav-active-icon: #ffffff;
+  --nav-active-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(0, 0, 0, 0.25);
+  --profile-bg: rgba(255, 255, 255, 0.12);
+  --avatar-bg: #ffffff;
+  --avatar-text: #000000;
+
+  --glass-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.1),
+    rgba(255, 255, 255, 0.04)
+  );
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 60px rgba(0, 0, 0, 0.4);
+  --glass-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.55),
+    rgba(255, 255, 255, 0.06) 35%,
+    rgba(255, 255, 255, 0.04) 65%,
+    rgba(255, 255, 255, 0.3)
+  );
+
+  --surface: #1f1f20;
+  --popover-border: rgba(255, 255, 255, 0.1);
+  --popover-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+
+  --glow-low: rgba(233, 29, 39, 0.38);
+  --glow-high: rgba(233, 29, 39, 0.16);
+  --guide-line: rgba(255, 255, 255, 0.05);
+  --curve: #4a4a4a;
+  --marker: #ffffff;
+}
+
+/* Tailwind classes for the colours above, e.g. bg-background, text-ink, text-sub */
 @theme inline {
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ink: var(--ink);
+  --color-body: var(--text);
+  --color-sub: var(--sub);
+  --color-row-line: var(--row-line);
+  --color-chip: var(--chip);
+  --color-surface: var(--surface);
+  --color-link: var(--link);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-focus: var(--focus);
+  --color-nav-text: var(--nav-text);
+  --color-nav-icon: var(--nav-icon);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-active-bg: var(--nav-active-bg);
+  --color-nav-active-text: var(--nav-active-text);
+  --color-nav-active-icon: var(--nav-active-icon);
+  --color-profile-bg: var(--profile-bg);
+  --color-avatar-bg: var(--avatar-bg);
+  --color-avatar-text: var(--avatar-text);
+  --color-badge-bg: var(--badge-bg);
+  --color-badge-text: var(--badge-text);
+
+  --shadow-nav-active: var(--nav-active-shadow);
+
+  --font-sans: var(--font-instrument-sans), Helvetica, Arial, sans-serif;
+  --font-heading: var(--font-inter-tight), Helvetica, Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@theme {
+  /* The sidebar turns into a drawer below this width: desktop:… / max-desktop:… */
+  --breakpoint-desktop: 56.25rem; /* 900px */
 }
 
 body {
   background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--text);
+}
+
+@layer components {
+  /* Liquid glass, only for panels that sit on the page background
+     (sidebar, settings sections). Menus and pop-ups use .popover-surface. */
+  .glass {
+    position: relative;
+    background: var(--glass-bg);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(26px) saturate(170%);
+    backdrop-filter: blur(26px) saturate(170%);
+  }
+
+  /* 1px gradient rim highlight, cut out with a mask */
+  .glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--glass-rim);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  .glass > * {
+    position: relative;
+  }
+
+  /* Solid panels where blur isn't supported... */
+  @supports not (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    .glass {
+      background: var(--surface);
+    }
+  }
+
+  /* ...or when the person asked for less transparency */
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background: var(--surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /*
+   * Near-solid panel for every dropdown, menu and pop-up. Unlike glass, the
+   * content behind it doesn't show through, because these float over other
+   * text. Add a z-index (e.g. z-50) where it's used.
+   */
+  .popover-surface {
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    border: 1px solid var(--popover-border);
+    box-shadow: var(--popover-shadow);
+    -webkit-backdrop-filter: blur(32px) saturate(180%);
+    backdrop-filter: blur(32px) saturate(180%);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .popover-surface {
+      background: var(--surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* Small hover lift for clickable glass */
+  .lift {
+    transition:
+      transform 0.25s ease,
+      box-shadow 0.25s ease;
+  }
+
+  .lift:hover {
+    transform: translateY(-2px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lift {
+      transition: none;
+    }
+
+    .lift:hover {
+      transform: none;
+    }
+  }
+
+  /* Visible keyboard focus ring for links and buttons */
+  .focus-ring:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 }

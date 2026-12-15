@@ -1,8 +1,8 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 
-// A quick cookie check only, so pages stay fast. Each protected page still
-// checks the real session with requireRole() from lib/permissions.ts.
+// A quick cookie check only, so pages stay fast. The real session is checked
+// by app/(app)/layout.tsx, and role-only pages also call requireRole().
 export function proxy(request: NextRequest) {
   const hasSessionCookie = getSessionCookie(request) !== null;
   const { pathname, searchParams } = request.nextUrl;
@@ -32,6 +32,8 @@ export const config = {
     "/projects/:path*",
     "/it/:path*",
     "/timesheet/:path*",
+    "/insights/:path*",
+    "/calendar/:path*",
     "/settings/:path*",
   ],
 };

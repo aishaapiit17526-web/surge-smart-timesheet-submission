@@ -10,9 +10,20 @@ import styles from "./sign-in.module.css";
 const HR_CONTACT_EMAIL = "hr@example.com";
 const IT_CONTACT_EMAIL = "it@example.com";
 
+// The root layout's title template adds " · Surge Smart Timesheet"
 export const metadata: Metadata = {
-  title: "Sign in · Surge Smart Timesheet",
+  title: "Sign in",
 };
+
+// Messages for known ?error= codes; anything else gets the general message.
+// Better Auth sends codes in capitals (NOT_ENROLLED), so they're lowercased first.
+const ERROR_MESSAGES: Record<string, string> = {
+  not_enrolled:
+    "Your Microsoft account isn't set up in Surge Smart Timesheet yet. Contact HR to be added.",
+  session_expired: "Your session has ended. Please sign in again.",
+};
+const DEFAULT_ERROR_MESSAGE =
+  "We couldn't sign you in. If you're new, ask HR to add you before you sign in.";
 
 export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
@@ -92,11 +103,12 @@ async function SignInError({
   searchParams: PageProps<"/sign-in">["searchParams"];
 }) {
   const { error } = await searchParams;
-  if (!error) return null;
+  const code = Array.isArray(error) ? error[0] : error;
+  if (!code) return null;
 
   return (
     <p className={styles.alert} role="alert">
-      {"We couldn't sign you in. If you're new, ask HR to add you before you sign in."}
+      {ERROR_MESSAGES[code.toLowerCase()] ?? DEFAULT_ERROR_MESSAGE}
     </p>
   );
 }
