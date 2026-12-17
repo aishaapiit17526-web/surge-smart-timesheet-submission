@@ -4,7 +4,6 @@ import { useState } from "react";
 import {
   isReminderDue,
   weekRangeLabel,
-  type TimesheetProject,
   type TimesheetWeek,
 } from "@/lib/timesheet/week";
 import { PreviousWeeks, WeekDropdown } from "./previous-weeks";
@@ -15,7 +14,6 @@ interface TimesheetScreenProps {
   currentWeekStart: string;
   today: string;
   now: string;
-  projects: TimesheetProject[];
   /** This week and older weeks, newest first */
   initialWeeks: TimesheetWeek[];
 }
@@ -30,7 +28,6 @@ export function TimesheetScreen({
   currentWeekStart,
   today,
   now,
-  projects,
   initialWeeks,
 }: TimesheetScreenProps) {
   const [weeks, setWeeks] = useState(initialWeeks);
@@ -80,7 +77,6 @@ export function TimesheetScreen({
         week={week}
         today={today}
         now={now}
-        projects={projects}
         onUpdate={(change) => updateWeek(week.weekStart, change)}
       />
     );
@@ -112,7 +108,6 @@ export function TimesheetScreen({
         </h2>
         <WeekDropdown
           week={currentWeek}
-          projects={projects}
           open={openWeeks.includes(currentWeek.weekStart)}
           onToggle={() => toggleWeek(currentWeek.weekStart)}
         >
@@ -122,7 +117,6 @@ export function TimesheetScreen({
 
       <PreviousWeeks
         weeks={pastWeeks}
-        projects={projects}
         openWeeks={openWeeks}
         onToggle={toggleWeek}
         renderWeek={renderWeek}

@@ -1,8 +1,10 @@
 import {
+  BREAK_END,
+  BREAK_START,
   addDays,
   fromMinutes,
+  toMinutes,
   type TimeEntry,
-  type TimesheetProject,
   type TimesheetWeek,
 } from "./week";
 
@@ -17,35 +19,45 @@ export const SAMPLE_TODAY = "2026-12-17";
 export const SAMPLE_NOW = "14:30";
 export const SAMPLE_CURRENT_WEEK = "2026-12-14";
 
-export const SAMPLE_PROJECTS: TimesheetProject[] = [
-  { id: "edu", code: "EDU", name: "EduTrack Learning Portal" },
-  { id: "fit", code: "FIT", name: "FitPulse Member App" },
-];
-
 /**
- * Builds a past week's entries from hours per day: each day starts at 09:00
- * and the projects follow one after the other.
+ * Builds a past week's entries from hours per day. Each day starts at 09:00,
+ * the rows follow one after the other, and the break is skipped: anything
+ * that would run into 12:30 carries on after 13:30.
  */
 function entriesFromHours(
   weekStart: string,
-  plan: { projectId: string; note: string; hours: number[] }[],
+  plan: { title: string; hours: number[] }[],
 ): TimeEntry[] {
+  const breakStart = toMinutes(BREAK_START);
+  const breakEnd = toMinutes(BREAK_END);
   const entries: TimeEntry[] = [];
+
   for (let day = 0; day < 5; day++) {
     let start = 9 * 60;
-    for (const row of plan) {
-      const minutes = Math.round((row.hours[day] ?? 0) * 60);
-      if (minutes === 0) continue;
-      entries.push({
-        id: `${weekStart}-${row.projectId}-${day}`,
-        projectId: row.projectId,
-        date: addDays(weekStart, day),
-        start: fromMinutes(start),
-        end: fromMinutes(start + minutes),
-        note: row.note,
-      });
-      start += minutes;
-    }
+    plan.forEach((row, rowIndex) => {
+      let minutesLeft = Math.round((row.hours[day] ?? 0) * 60);
+      let part = 0;
+      while (minutesLeft > 0) {
+        if (start >= breakStart && start < breakEnd) start = breakEnd;
+        // Stop at the break if this piece would run into it
+        const end =
+          start < breakStart
+            ? Math.min(start + minutesLeft, breakStart)
+            : start + minutesLeft;
+        entries.push({
+          id: `${weekStart}-${rowIndex}-${day}-${part}`,
+          date: addDays(weekStart, day),
+          start: fromMinutes(start),
+          end: fromMinutes(end),
+          title: row.title,
+          note: "",
+          source: "MANUAL",
+        });
+        minutesLeft -= end - start;
+        start = end;
+        part++;
+      }
+    });
   }
   return entries;
 }
@@ -61,51 +73,67 @@ export const SAMPLE_WEEKS: TimesheetWeek[] = [
     entries: [
       {
         id: "e1",
-        projectId: "edu",
         date: "2026-12-14",
         start: "09:00",
-        end: "15:00",
-        note: "Course list UI",
+        end: "12:30",
+        title: "EduTrack course list UI",
+        note: "",
+        source: "MANUAL",
       },
       {
         id: "e2",
-        projectId: "fit",
         date: "2026-12-14",
-        start: "15:00",
+        start: "13:30",
         end: "17:00",
-        note: "Stand-up, API",
+        title: "FitPulse profile API",
+        note: "Endpoints for editing the member profile",
+        source: "MANUAL",
       },
       {
         id: "e3",
-        projectId: "edu",
         date: "2026-12-15",
         start: "09:00",
-        end: "14:00",
-        note: "Login page",
+        end: "12:30",
+        title: "EduTrack login page",
+        note: "",
+        source: "MANUAL",
       },
       {
         id: "e4",
-        projectId: "fit",
         date: "2026-12-15",
-        start: "14:00",
+        start: "13:30",
         end: "17:00",
-        note: "Profile API",
+        title: "FitPulse profile API",
+        note: "",
+        source: "MANUAL",
       },
       {
         id: "e5",
-        projectId: "edu",
         date: "2026-12-16",
         start: "09:00",
         end: "12:30",
-        note: "Login validation",
+        title: "EduTrack login validation",
+        note: "",
+        source: "MANUAL",
       },
+      // Overlaps e5: two projects at the same time
       {
         id: "e6",
-        projectId: "fit",
+        date: "2026-12-16",
+        start: "10:00",
+        end: "11:00",
+        title: "FitPulse code review",
+        note: "Reviewed the payments PR while tests ran",
+        source: "MANUAL",
+      },
+      {
+        id: "e7",
         date: "2026-12-17",
         start: "09:00",
         end: "11:00",
-        note: "PR review",
+        title: "FitPulse PR review",
+        note: "",
+        source: "MANUAL",
       },
     ],
     meetings: [
@@ -113,8 +141,8 @@ export const SAMPLE_WEEKS: TimesheetWeek[] = [
         id: "m1",
         title: "Sprint planning",
         date: "2026-12-16",
-        start: "13:00",
-        end: "14:00",
+        start: "14:00",
+        end: "15:00",
         source: "Outlook",
       },
       {
@@ -135,8 +163,8 @@ export const SAMPLE_WEEKS: TimesheetWeek[] = [
     submittedNote: "Not submitted yet",
     decisionNote: "",
     entries: entriesFromHours("2026-12-07", [
-      { projectId: "edu", note: "Course list UI", hours: [6, 5, 6, 5, 0] },
-      { projectId: "fit", note: "Profile API", hours: [2, 3, 2, 3, 0] },
+      { title: "EduTrack course list UI", hours: [5, 4, 5, 4, 0] },
+      { title: "FitPulse profile API", hours: [2, 3, 2, 3, 0] },
     ]),
     meetings: [],
   },
@@ -148,8 +176,8 @@ export const SAMPLE_WEEKS: TimesheetWeek[] = [
     decisionNote:
       "Approved on Mon 7 Dec. Note: Wed half day, medical appointment.",
     entries: entriesFromHours("2026-11-30", [
-      { projectId: "edu", note: "Quiz page", hours: [5, 6, 4.5, 6, 5] },
-      { projectId: "fit", note: "Payments API", hours: [3, 2, 2, 2, 3] },
+      { title: "EduTrack quiz page", hours: [5, 5, 3.5, 5, 5] },
+      { title: "FitPulse payments API", hours: [2, 2, 0, 2, 2] },
     ]),
     meetings: [],
   },
@@ -161,8 +189,8 @@ export const SAMPLE_WEEKS: TimesheetWeek[] = [
     decisionNote:
       'Sent back once: "Please add a note for Thursday." Approved on Tue 1 Dec.',
     entries: entriesFromHours("2026-11-23", [
-      { projectId: "edu", note: "Login redirect", hours: [8, 6, 8, 5, 6] },
-      { projectId: "fit", note: "Sprint demo", hours: [0, 2, 0, 3, 2] },
+      { title: "EduTrack login redirect", hours: [7, 5, 7, 4, 5] },
+      { title: "FitPulse sprint demo", hours: [0, 2, 0, 3, 2] },
     ]),
     meetings: [],
   },
@@ -173,7 +201,7 @@ export const SAMPLE_WEEKS: TimesheetWeek[] = [
     submittedNote: "Submitted Fri 20 Nov",
     decisionNote: "Approved on Mon 23 Nov. No comments.",
     entries: entriesFromHours("2026-11-16", [
-      { projectId: "edu", note: "Project set-up", hours: [8, 8, 8, 8, 8] },
+      { title: "EduTrack project set-up", hours: [7, 7, 7, 7, 7] },
     ]),
     meetings: [],
   },

@@ -3,10 +3,9 @@ import {
   formatHours,
   hoursOnDate,
   isWeekEditable,
-  totalHours,
+  reportedHours,
   weekDates,
   weekRangeLabel,
-  type TimesheetProject,
   type TimesheetWeek,
 } from "@/lib/timesheet/week";
 
@@ -17,13 +16,11 @@ import {
  */
 export function PreviousWeeks({
   weeks,
-  projects,
   openWeeks,
   onToggle,
   renderWeek,
 }: {
   weeks: TimesheetWeek[];
-  projects: TimesheetProject[];
   /** weekStart of every week that is open */
   openWeeks: string[];
   onToggle: (weekStart: string) => void;
@@ -52,7 +49,6 @@ export function PreviousWeeks({
           <li key={week.weekStart}>
             <WeekDropdown
               week={week}
-              projects={projects}
               open={openWeeks.includes(week.weekStart)}
               onToggle={() => onToggle(week.weekStart)}
             >
@@ -72,13 +68,11 @@ export function PreviousWeeks({
  */
 export function WeekDropdown({
   week,
-  projects,
   open,
   onToggle,
   children,
 }: {
   week: TimesheetWeek;
-  projects: TimesheetProject[];
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -89,13 +83,10 @@ export function WeekDropdown({
   const dayTotals = weekDates(week.weekStart).map((date) =>
     hoursOnDate(week.entries, date),
   );
-  // "EduTrack · FitPulse": the first word of each project worked on
-  const projectNames = projects
-    .filter((project) =>
-      week.entries.some((entry) => entry.projectId === project.id),
-    )
-    .map((project) => project.name.split(" ")[0])
-    .join(" · ");
+  // What the week's time was for: each title once, e.g. "Login page · Profile API"
+  const titles = [...new Set(week.entries.map((entry) => entry.title))].join(
+    " · ",
+  );
 
   return (
     <div id={`week-${week.weekStart}`} className="scroll-mt-6">
@@ -125,12 +116,12 @@ export function WeekDropdown({
           ))}
         </span>
 
-        <span className="text-sub min-w-0 flex-1 text-[13px]">
-          {projectNames}
+        <span className="text-sub min-w-0 flex-1 truncate text-[13px]">
+          {titles}
         </span>
 
         <span className="font-heading text-ink w-16 text-right text-lg font-semibold">
-          {formatHours(totalHours(week.entries))}
+          {formatHours(reportedHours(week.entries))}
         </span>
 
         <span

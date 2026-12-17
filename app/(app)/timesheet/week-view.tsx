@@ -7,22 +7,17 @@ import {
   isReminderDue,
   isWeekEditable,
   lastLoggableDay,
+  reportedHours,
+  slotTimes,
   submitReminderAt,
-  totalHours,
   weekDates,
   type CalendarMeeting,
   type NewEntryInput,
-  type TimesheetProject,
   type TimesheetWeek,
 } from "@/lib/timesheet/week";
 import { AddTimePanel, ReadOnlyPanel } from "./add-time-panel";
 import { WeekCalendar } from "./week-calendar";
 import { WeekSummary } from "./week-summary";
-
-/** 9 -> "09:00" */
-function hourToTime(hour: number): string {
-  return `${String(hour).padStart(2, "0")}:00`;
-}
 
 /**
  * Everything inside one opened week: the hours box, the calendar and the
@@ -33,13 +28,11 @@ export function WeekView({
   week,
   today,
   now,
-  projects,
   onUpdate,
 }: {
   week: TimesheetWeek;
   today: string;
   now: string;
-  projects: TimesheetProject[];
   /** Changes this week in the list of weeks */
   onUpdate: (change: (week: TimesheetWeek) => TimesheetWeek) => void;
 }) {
@@ -52,8 +45,9 @@ export function WeekView({
     date: lastLoggableDay(week.weekStart, today),
     start: "",
     end: "",
-    projectId: projects[0]?.id ?? "",
+    title: "",
     note: "",
+    source: "MANUAL",
   });
   // The meeting the form was filled from, removed once it's added
   const [fromMeetingId, setFromMeetingId] = useState<string | null>(null);
@@ -66,11 +60,15 @@ export function WeekView({
   }
 
   function pickSlot(date: string, hour: number) {
+    // 12:00 and 13:00 are cut short so they don't run into the break
+    const slot = slotTimes(hour);
+    if (!slot) return;
     changeDraft({
       ...draft,
       date,
-      start: hourToTime(hour),
-      end: hourToTime(hour + 1),
+      start: slot.start,
+      end: slot.end,
+      source: "MANUAL",
     });
     setFromMeetingId(null);
   }
@@ -81,13 +79,17 @@ export function WeekView({
       date: meeting.date,
       start: meeting.start,
       end: meeting.end,
-      note: meeting.title,
+      title: meeting.title,
+      // The person has to say what they did in the meeting
+      note: "",
+      // Teams meetings are in the Outlook calendar too
+      source: "OUTLOOK",
     });
     setFromMeetingId(meeting.id);
   }
 
   function addEntry() {
-    const problem = checkNewEntry(draft, today, week.entries);
+    const problem = checkNewEntry(draft, today);
     if (problem) {
       setError(problem);
       return;
@@ -99,7 +101,14 @@ export function WeekView({
       meetings: w.meetings.filter((meeting) => meeting.id !== fromMeetingId),
     }));
     setMessage(`Added ${draft.start}–${draft.end} to your time report.`);
-    setDraft({ ...draft, start: "", end: "", note: "" });
+    setDraft({
+      ...draft,
+      start: "",
+      end: "",
+      title: "",
+      note: "",
+      source: "MANUAL",
+    });
     setFromMeetingId(null);
   }
 
@@ -140,7 +149,7 @@ export function WeekView({
       </div>
 
       <WeekSummary
-        total={totalHours(week.entries)}
+        total={reportedHours(week.entries)}
         statusLabel={week.statusLabel}
       />
 
@@ -151,7 +160,6 @@ export function WeekView({
           now={now}
           entries={week.entries}
           meetings={week.meetings}
-          projects={projects}
           draft={draft}
           readOnly={!editable}
           onPickSlot={pickSlot}
@@ -161,7 +169,6 @@ export function WeekView({
           <AddTimePanel
             days={days}
             today={today}
-            projects={projects}
             entries={week.entries}
             draft={draft}
             error={error}

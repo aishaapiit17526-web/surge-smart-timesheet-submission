@@ -6,9 +6,9 @@ import {
   formatHours,
   formatLongDate,
   hoursOnDate,
+  type EntrySource,
   type NewEntryInput,
   type TimeEntry,
-  type TimesheetProject,
 } from "@/lib/timesheet/week";
 
 const LABEL_CLASS = "text-sub text-xs";
@@ -18,7 +18,6 @@ const FIELD_CLASS =
 interface AddTimePanelProps {
   days: string[];
   today: string;
-  projects: TimesheetProject[];
   entries: TimeEntry[];
   draft: NewEntryInput;
   error: string | null;
@@ -26,11 +25,18 @@ interface AddTimePanelProps {
   onAdd: () => void;
 }
 
-/** The "Add to time report" form: date, start and end time, project and note. */
+/** Names for the source chip, e.g. "From Outlook" */
+const SOURCE_NAMES: Record<EntrySource, string> = {
+  MANUAL: "you",
+  JIRA: "Jira",
+  GITHUB: "GitHub",
+  OUTLOOK: "Outlook",
+};
+
+/** The "Add to time report" form: date, start and end time, title and note. */
 export function AddTimePanel({
   days,
   today,
-  projects,
   entries,
   draft,
   error,
@@ -43,7 +49,14 @@ export function AddTimePanel({
   const dateOptions = days.filter((date) => canLogTime(date, today));
   const duration =
     draft.start && draft.end ? durationHours(draft.start, draft.end) : 0;
-  const dayAfter = hoursOnDate(entries, draft.date) + duration;
+  // The day's hours if this entry is added (overlaps count once, and the
+  // paid break is included)
+  const dayAfter =
+    duration > 0
+      ? hoursOnDate([...entries, { id: "new", ...draft }], draft.date)
+      : hoursOnDate(entries, draft.date);
+  // Time from a connected tool must have a note; typed-in time doesn't
+  const fromConnector = draft.source !== "MANUAL";
 
   function set<K extends keyof NewEntryInput>(key: K, value: NewEntryInput[K]) {
     onChange({ ...draft, [key]: value });
@@ -65,6 +78,11 @@ export function AddTimePanel({
       >
         Add to time report
       </h2>
+      {fromConnector && (
+        <span className="bg-chip text-sub self-start rounded-full px-2.5 py-1 text-xs">
+          From {SOURCE_NAMES[draft.source]}
+        </span>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -127,26 +145,27 @@ export function AddTimePanel({
         </p>
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-project`} className={LABEL_CLASS}>
-            Project
+          <label htmlFor={`${id}-title`} className={LABEL_CLASS}>
+            Title
           </label>
-          <select
-            id={`${id}-project`}
-            value={draft.projectId}
-            onChange={(event) => set("projectId", event.target.value)}
+          <input
+            id={`${id}-title`}
+            type="text"
+            value={draft.title}
+            placeholder="e.g. EduTrack login page"
+            onChange={(event) => set("title", event.target.value)}
             className={FIELD_CLASS}
-          >
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-note`} className={LABEL_CLASS}>
-            Note
+            Note{" "}
+            {fromConnector ? (
+              <span className="text-brand-strong">(required)</span>
+            ) : (
+              "(optional)"
+            )}
           </label>
           <textarea
             id={`${id}-note`}

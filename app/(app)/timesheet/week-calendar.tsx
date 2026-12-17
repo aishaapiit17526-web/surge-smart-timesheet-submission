@@ -1,4 +1,6 @@
 import {
+  BREAK_END,
+  BREAK_START,
   DAY_END_HOUR,
   DAY_START_HOUR,
   blockPosition,
@@ -7,11 +9,12 @@ import {
   durationHours,
   formatHours,
   hoursOnDate,
+  layoutLanes,
+  slotTimes,
   toMinutes,
   type CalendarMeeting,
   type NewEntryInput,
   type TimeEntry,
-  type TimesheetProject,
 } from "@/lib/timesheet/week";
 
 const PX_PER_HOUR = 60;
@@ -20,6 +23,9 @@ const HOURS = Array.from(
   (_, i) => DAY_START_HOUR + i,
 );
 const COLUMN_HEIGHT = (DAY_END_HOUR - DAY_START_HOUR) * PX_PER_HOUR;
+/** Grey diagonal stripes for the break */
+const BREAK_STRIPES =
+  "repeating-linear-gradient(45deg, var(--chip) 0 6px, transparent 6px 12px)";
 
 interface WeekCalendarProps {
   days: string[];
@@ -27,7 +33,6 @@ interface WeekCalendarProps {
   now: string;
   entries: TimeEntry[];
   meetings: CalendarMeeting[];
-  projects: TimesheetProject[];
   /** The slot being filled in on the right, outlined in red */
   draft: NewEntryInput;
   /** Submitted and approved weeks: no add buttons and no draft outline */
@@ -38,7 +43,8 @@ interface WeekCalendarProps {
 
 /**
  * Teams-style week view, 09:00 to 17:00. Grey blocks are time already in the
- * report, dashed blocks are meetings not added yet. Any free hour today or
+ * report (overlapping ones sit side by side), dashed blocks are meetings not
+ * added yet, and the striped band is the fixed break. Any free hour today or
  * earlier is a button that fills in the "Add to time report" form.
  */
 export function WeekCalendar({
@@ -47,15 +53,11 @@ export function WeekCalendar({
   now,
   entries,
   meetings,
-  projects,
   draft,
   readOnly,
   onPickSlot,
   onPickMeeting,
 }: WeekCalendarProps) {
-  const projectCode = (id: string) =>
-    projects.find((project) => project.id === id)?.code ?? "";
-
   return (
     <section
       aria-label="Week calendar"
@@ -103,7 +105,6 @@ export function WeekCalendar({
                 now={now}
                 entries={entries.filter((entry) => entry.date === date)}
                 meetings={meetings.filter((meeting) => meeting.date === date)}
-                projectCode={projectCode}
                 draft={!readOnly && draft.date === date ? draft : null}
                 readOnly={readOnly}
                 onPickSlot={onPickSlot}
@@ -133,6 +134,14 @@ function Legend({ readOnly }: { readOnly: boolean }) {
           className="border-sub h-2.5 w-3.5 rounded-[3px] border-[1.5px] border-dashed"
         />
         Meeting, not added yet
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="border-row-line h-2.5 w-3.5 rounded-[3px] border"
+          style={{ backgroundImage: BREAK_STRIPES }}
+        />
+        Break {BREAK_START}–{BREAK_END}
       </span>
       <span className="flex items-center gap-1.5">
         <span aria-hidden="true" className="bg-brand h-0.5 w-3.5" />
@@ -195,7 +204,6 @@ function DayColumn({
   now,
   entries,
   meetings,
-  projectCode,
   draft,
   readOnly,
   onPickSlot,
@@ -206,7 +214,6 @@ function DayColumn({
   now: string;
   entries: TimeEntry[];
   meetings: CalendarMeeting[];
-  projectCode: (id: string) => string;
   draft: NewEntryInput | null;
   readOnly: boolean;
   onPickSlot: (date: string, hour: number) => void;
@@ -224,6 +231,9 @@ function DayColumn({
       ? blockPosition(draft.start, draft.end, PX_PER_HOUR)
       : null;
   const nowTop = ((toMinutes(now) - DAY_START_HOUR * 60) / 60) * PX_PER_HOUR;
+  const breakBlock = blockPosition(BREAK_START, BREAK_END, PX_PER_HOUR);
+  // Which lane each entry sits in when entries overlap
+  const lanes = layoutLanes(entries);
 
   return (
     <div
@@ -247,47 +257,73 @@ function DayColumn({
         />
       ))}
 
-      {/* Free slots: a button per hour, shown on hover or keyboard focus */}
+      {/* The fixed break, the same for everyone */}
+      <div
+        aria-hidden="true"
+        className="text-sub absolute inset-x-0 flex items-center justify-center text-[11px] font-medium"
+        style={{
+          top: breakBlock.top,
+          height: breakBlock.height,
+          backgroundImage: BREAK_STRIPES,
+        }}
+      >
+        Break
+      </div>
+
+      {/* Free slots: a button per hour (cut short next to the break), shown
+          on hover or keyboard focus */}
       {!isFuture &&
         !readOnly &&
-        HOURS.slice(0, -1).map((hour) => (
-          <button
-            key={hour}
-            type="button"
-            onClick={() => onPickSlot(date, hour)}
-            className="group focus-ring absolute inset-x-1 flex items-center justify-center rounded-[10px]"
-            style={{
-              top: (hour - DAY_START_HOUR) * PX_PER_HOUR + 2,
-              height: PX_PER_HOUR - 4,
-            }}
-          >
-            <span className="bg-ink text-background pointer-events-none rounded-full px-2 py-1 text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-              + Add to time report
-            </span>
-            <span className="sr-only">
-              Add time on {weekday} {day} {month} at {hour}:00
-            </span>
-          </button>
-        ))}
+        HOURS.slice(0, -1).map((hour) => {
+          const slot = slotTimes(hour);
+          if (!slot) return null;
+          const { top, height } = blockPosition(
+            slot.start,
+            slot.end,
+            PX_PER_HOUR,
+          );
+          return (
+            <button
+              key={hour}
+              type="button"
+              onClick={() => onPickSlot(date, hour)}
+              className="group focus-ring absolute inset-x-1 flex items-center justify-center rounded-[10px]"
+              style={{ top: top + 2, height: height - 4 }}
+            >
+              <span className="bg-ink text-background pointer-events-none rounded-full px-2 py-1 text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                + Add to time report
+              </span>
+              <span className="sr-only">
+                Add time on {weekday} {day} {month} at {slot.start}
+              </span>
+            </button>
+          );
+        })}
 
-      {/* Time already in the report */}
+      {/* Time already in the report. Overlapping entries share the width. */}
       {entries.map((entry) => {
         const { top, height } = blockPosition(
           entry.start,
           entry.end,
           PX_PER_HOUR,
         );
+        const { lane, lanes: laneCount } = lanes[entry.id];
         return (
           <div
             key={entry.id}
-            className="bg-chip border-row-line pointer-events-none absolute inset-x-1 z-10 overflow-hidden rounded-[10px] border px-2 py-1.5 text-xs leading-snug"
-            style={{ top: top + 2, height: height - 4 }}
+            className="bg-chip border-row-line pointer-events-none absolute z-10 overflow-hidden rounded-[10px] border px-2 py-1.5 text-xs leading-snug"
+            style={{
+              top: top + 2,
+              height: height - 4,
+              left: `calc(${(lane / laneCount) * 100}% + 4px)`,
+              width: `calc(${100 / laneCount}% - 8px)`,
+            }}
           >
-            <p className="text-ink m-0 font-semibold">
+            <p className="text-ink m-0 truncate font-semibold">
               <span aria-hidden="true">✓ </span>
-              {projectCode(entry.projectId)}
+              {entry.title}
             </p>
-            <p className="text-sub m-0">
+            <p className="text-sub m-0 truncate">
               {entry.start}–{entry.end} ·{" "}
               {formatHours(durationHours(entry.start, entry.end))}
             </p>

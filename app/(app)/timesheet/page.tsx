@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import {
   SAMPLE_CURRENT_WEEK,
   SAMPLE_NOW,
-  SAMPLE_PROJECTS,
   SAMPLE_TODAY,
   SAMPLE_WEEKS,
 } from "@/lib/timesheet/sample-data";
@@ -18,7 +17,6 @@ export default function TimesheetPage() {
       currentWeekStart={SAMPLE_CURRENT_WEEK}
       today={SAMPLE_TODAY}
       now={SAMPLE_NOW}
-      projects={SAMPLE_PROJECTS}
       initialWeeks={SAMPLE_WEEKS}
     />
   );

@@ -13,21 +13,29 @@ export const DAY_END_HOUR = 17;
 
 /** Hours expected in a normal week. More than this is overtime. */
 export const WEEKLY_TARGET_HOURS = 40;
+/** Fixed lunch break for all stakeholders. No time can be logged inside it. */
+export const BREAK_START = "12:30";
+export const BREAK_END = "13:30";
+/** The break is paid, so it counts towards the day (7 h logged + 1 h break = 8 h). */
+export const BREAK_HOURS = 1;
 
-export interface TimesheetProject {
-  id: string;
-  code: string;
-  name: string;
-}
+/**
+ * Where an entry came from. Same values as EntrySource in
+ * prisma/schema.prisma. MANUAL means typed in by the person.
+ */
+export type EntrySource = "MANUAL" | "JIRA" | "GITHUB" | "OUTLOOK";
 
 /** Time already in the time report */
 export interface TimeEntry {
   id: string;
-  projectId: string;
   date: string;
   start: string;
   end: string;
+  /** What the time was for, e.g. "EduTrack login page" */
+  title: string;
+  /** Extra details. Optional for MANUAL entries, required for the others. */
   note: string;
+  source: EntrySource;
 }
 
 /** A meeting from Outlook or Teams that isn't in the time report yet */
@@ -127,6 +135,14 @@ export function toMinutes(time: string): number {
   return hours * 60 + minutes;
 }
 
+/** True if the time from start to end touches the break */
+export function overlapsBreak(start: string, end: string): boolean {
+  return (
+    toMinutes(start) < toMinutes(BREAK_END) &&
+    toMinutes(BREAK_START) < toMinutes(end)
+  );
+}
+
 /** Hours between two times, e.g. "14:00" to "17:00" -> 3. Never negative. */
 export function durationHours(start: string, end: string): number {
   return Math.max(0, (toMinutes(end) - toMinutes(start)) / 60);
@@ -145,9 +161,47 @@ export function totalHours(entries: TimeEntry[]): number {
   );
 }
 
-/** Hours logged on one date */
+/**
+ * Clock time worked on one date. Entries can overlap (two projects at the
+ * same time), so overlapping time is only counted once: 10:00-11:00 on two
+ * entries is 1 hour of the day, not 2.
+ */
+export function workedHoursOnDate(entries: TimeEntry[], date: string): number {
+  const ranges = entries
+    .filter((entry) => entry.date === date)
+    .map((entry) => [toMinutes(entry.start), toMinutes(entry.end)])
+    .sort((a, b) => a[0] - b[0]);
+
+  let total = 0;
+  let rangeStart = 0;
+  let rangeEnd = 0;
+  for (const [start, end] of ranges) {
+    if (start > rangeEnd) {
+      // A gap: count the range we had and start a new one
+      total += rangeEnd - rangeStart;
+      rangeStart = start;
+      rangeEnd = end;
+    } else {
+      // Overlaps or touches the range we had: stretch it
+      rangeEnd = Math.max(rangeEnd, end);
+    }
+  }
+  total += rangeEnd - rangeStart;
+  return total / 60;
+}
+
+/** Hours on one date, including the paid break if any time was logged */
 export function hoursOnDate(entries: TimeEntry[], date: string): number {
-  return totalHours(entries.filter((entry) => entry.date === date));
+  const worked = workedHoursOnDate(entries, date);
+  return worked > 0 ? worked + BREAK_HOURS : 0;
+}
+
+/** Week total: each day's hours (with its paid break), added up */
+export function reportedHours(entries: TimeEntry[]): number {
+  const dates = new Set(entries.map((entry) => entry.date));
+  let total = 0;
+  for (const date of dates) total += hoursOnDate(entries, date);
+  return total;
 }
 
 /** Hours above the weekly target, or 0 */
@@ -206,6 +260,79 @@ export function isReminderDue(
   return today > date || (today === date && now >= time);
 }
 
+/**
+ * The time a free hour on the calendar fills in. Hours that touch the break
+ * are cut short: 12:00 gives 12:00-12:30 and 13:00 gives 13:30-14:00.
+ * Returns null when the whole hour is inside the break.
+ */
+export function slotTimes(hour: number): { start: string; end: string } | null {
+  let start = hour * 60;
+  let end = start + 60;
+  const breakStart = toMinutes(BREAK_START);
+  const breakEnd = toMinutes(BREAK_END);
+
+  if (start < breakEnd && breakStart < end) {
+    if (start < breakStart) end = breakStart;
+    else start = breakEnd;
+  }
+  if (end <= start) return null;
+  return { start: fromMinutes(start), end: fromMinutes(end) };
+}
+
+/**
+ * Side-by-side layout for overlapping entries. Entries that overlap share a
+ * group; each gets a lane (0, 1, ...) and the number of lanes in its group,
+ * so the calendar can draw it at width 1/lanes, moved over by lane/lanes.
+ */
+export function layoutLanes(
+  entries: TimeEntry[],
+): Record<string, { lane: number; lanes: number }> {
+  const result: Record<string, { lane: number; lanes: number }> = {};
+  const sorted = [...entries].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) || toMinutes(a.start) - toMinutes(b.start),
+  );
+
+  let group: TimeEntry[] = [];
+  let laneEnds: number[] = [];
+  let groupDate = "";
+  let groupEnd = 0;
+
+  function closeGroup() {
+    for (const entry of group) result[entry.id].lanes = laneEnds.length;
+    group = [];
+    laneEnds = [];
+  }
+
+  for (const entry of sorted) {
+    const start = toMinutes(entry.start);
+    const end = toMinutes(entry.end);
+
+    if (entry.date !== groupDate || start >= groupEnd) {
+      closeGroup();
+      groupDate = entry.date;
+      groupEnd = end;
+    } else {
+      groupEnd = Math.max(groupEnd, end);
+    }
+
+    // The first lane that is free by this entry's start, or a new lane
+    let lane = laneEnds.findIndex((laneEnd) => laneEnd <= start);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(end);
+    } else {
+      laneEnds[lane] = end;
+    }
+
+    result[entry.id] = { lane, lanes: 1 };
+    group.push(entry);
+  }
+  closeGroup();
+
+  return result;
+}
+
 /** Where a block sits in a day column, in pixels from the top of 09:00 */
 export function blockPosition(
   start: string,
@@ -222,18 +349,19 @@ export interface NewEntryInput {
   date: string;
   start: string;
   end: string;
-  projectId: string;
+  title: string;
   note: string;
+  source: EntrySource;
 }
 
 /**
  * Checks a new entry before it is added. Returns an error message for the
- * person, or null when it is fine.
+ * person, or null when it is fine. Entries may overlap each other (someone
+ * can work on two projects at once), but never the break.
  */
 export function checkNewEntry(
   input: NewEntryInput,
   today: string,
-  existing: TimeEntry[],
 ): string | null {
   if (!canLogTime(input.date, today)) {
     return "You can only add time to today or an earlier day.";
@@ -244,21 +372,16 @@ export function checkNewEntry(
   if (toMinutes(input.end) <= toMinutes(input.start)) {
     return "The end time must be after the start time.";
   }
-  if (!input.projectId) {
-    return "Choose a project.";
+  if (overlapsBreak(input.start, input.end)) {
+    return `${BREAK_START}–${BREAK_END} is the break for everyone. Log your time before or after it.`;
   }
-  if (input.note.trim() === "") {
-    return "Add a short note about what you worked on.";
+  if (input.title.trim() === "") {
+    return "Add a title for this time.";
   }
-
-  const overlaps = existing.some(
-    (entry) =>
-      entry.date === input.date &&
-      toMinutes(input.start) < toMinutes(entry.end) &&
-      toMinutes(entry.start) < toMinutes(input.end),
-  );
-  if (overlaps) {
-    return "This time overlaps time already in your report.";
+  // Time brought in from a connector (Outlook, Jira, GitHub) needs a note
+  // saying what the person actually did
+  if (input.source !== "MANUAL" && input.note.trim() === "") {
+    return "Add a note about what you did. It's needed for time from a connected tool.";
   }
 
   return null;
