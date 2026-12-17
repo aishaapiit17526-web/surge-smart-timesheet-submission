@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
-import { PageHeader } from "@/components/layout/page-header";
+import { CalendarApp } from "@/components/calendar/CalendarApp";
 
 export const metadata: Metadata = { title: "Calendar" };
 
+// One Calendar page for every role; data and permissions come from /api/calendar,
+// which checks the signed-in employee's current authority on every request.
 export default function CalendarPage() {
-  return (
-    <PageHeader
-      title="Calendar"
-      description="Your meetings and days off in one place."
-    />
-  );
+  return <CalendarApp />;
 }

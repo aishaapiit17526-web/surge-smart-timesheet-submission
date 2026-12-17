@@ -3,6 +3,7 @@ import { AppBackground } from "@/components/layout/app-background";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { getNavItems } from "@/lib/navigation";
 import { getSession, requireEmployee } from "@/lib/permissions";
+import { unreadCalendarCount } from "@/server/calendar/queries";
 
 // Who is signed in decides what this layout shows, so there is no useful
 // static version to prerender. Navigations into it wait for the server.
@@ -24,6 +25,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     jobTitle: employee.jobTitle,
     email: session?.user.email ?? employee.email,
   };
+  // Unread Calendar notifications on the existing Calendar item (never throws).
+  const counts = { calendar: await unreadCalendarCount(employee.id) };
 
   return (
     <>
@@ -37,7 +40,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <AppBackground />
 
       <div className="desktop:flex-row desktop:items-start flex min-h-dvh flex-col gap-3 p-3">
-        <AppSidebar nav={nav} profile={profile} />
+        <AppSidebar nav={nav} profile={profile} counts={counts} />
 
         <main
           id="main-content"

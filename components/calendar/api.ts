@@ -1,0 +1,145 @@
+"use client";
+// Thin client for /api/calendar. The server re-checks everything; nothing here is trusted.
+import type { Category } from "@/lib/calendar/permissions";
+
+export type { Category };
+export type Filter = Category | "ALL";
+export type ViewMode = "day" | "workweek" | "month";
+
+export interface Item {
+  id: string | null;
+  busy: boolean;
+  category: Category | null;
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  reservesWholeDay: boolean;
+  scopeName: string | null;
+  myStatus?: "PENDING" | "ACCEPTED" | "DECLINED";
+  isOrganiser?: boolean;
+  /** team views: whose row */
+  personName?: string;
+}
+
+export interface Scopes {
+  me: { id: string; fullName: string; jobTitle: string };
+  viewing: {
+    kind: "me" | "project" | "department" | "organisation";
+    id?: string;
+    label: string;
+  }[];
+  create: {
+    PERSONAL: boolean;
+    PROJECT: { id: string; name: string }[];
+    DEPARTMENT: { id: string; name: string }[];
+    COMPANY: boolean;
+  };
+  isItAdmin: boolean;
+}
+
+export interface Reminder {
+  offsetMinutes: number;
+  label: string;
+  fireAt: string;
+  sent: boolean;
+  passed: boolean;
+}
+
+export interface Detail {
+  id: string;
+  category: Category;
+  status: "ACTIVE" | "CANCELLED";
+  title: string;
+  description: string | null;
+  location: string | null;
+  meetingUrl: string | null;
+  start: string;
+  end: string;
+  localDate: string;
+  allDay: boolean;
+  reservesWholeDay: boolean;
+  scope: { kind: string; id: string; name: string } | null;
+  organiser: string;
+  participantCount: number;
+  participants: {
+    id: string;
+    fullName: string;
+    jobTitle: string;
+    status: string;
+    isOrganiser: boolean;
+  }[];
+  hiddenParticipantCount: number;
+  me: {
+    status: "PENDING" | "ACCEPTED" | "DECLINED";
+    isOrganiser: boolean;
+  } | null;
+  sharedReminders: Reminder[];
+  myReminders: Reminder[];
+  permissions: {
+    canManage: boolean;
+    readOnlyReason: string | null;
+    canRespond: boolean;
+    canEditOwnReminders: boolean;
+    canEditShared: boolean;
+  };
+}
+
+export interface Conflict {
+  employeeId: string;
+  employeeName: string;
+  start: string;
+  end: string;
+  label: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public fieldErrors: Record<string, string> = {},
+    public conflicts: Conflict[] = [],
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(
+  path: string,
+  init?: RequestInit & { json?: unknown },
+): Promise<T> {
+  const response = await fetch(`/api/calendar${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data.error ?? "error",
+      data.message ?? "Something went wrong.",
+      data.fieldErrors,
+      data.conflicts,
+    );
+  }
+  return data as T;
+}
+
+export const CATEGORY_LABEL: Record<Category, string> = {
+  COMPANY: "Company",
+  DEPARTMENT: "Department",
+  PROJECT: "Project",
+  PERSONAL: "Personal",
+};
+
+export const FILTERS: { value: Filter; label: string }[] = [
+  { value: "ALL", label: "All Commitments" },
+  { value: "COMPANY", label: "Company Commitments" },
+  { value: "DEPARTMENT", label: "Department Commitments" },
+  { value: "PROJECT", label: "Project Commitments" },
+  { value: "PERSONAL", label: "Personal Commitments" },
+];
