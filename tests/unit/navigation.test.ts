@@ -3,6 +3,7 @@ import { SystemRole } from "@/generated/prisma/enums";
 import {
   buildNavConfig,
   getActiveNavItemId,
+  getAllNavItems,
   getNavItems,
   isNavItemActive,
   type NavConfig,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/navigation";
 
 const ALL_ROLES = Object.values(SystemRole);
+const NOT_HR = ALL_ROLES.filter((role) => role !== SystemRole.HR);
 const config = buildNavConfig("it-support@example.com");
 const ids = (items: NavItem[]) => items.map((item) => item.id);
 
@@ -49,31 +51,6 @@ describe("getNavItems", () => {
     expect(ids(nav.footer)).toEqual(["settings"]);
   });
 
-  it("hides an item with a roles list from everyone else", () => {
-    const withHrSection: NavConfig = {
-      main: [
-        ...config.main,
-        {
-          id: "employees",
-          label: "Employees",
-          href: "/hr/employees",
-          icon: "dashboard",
-          roles: ["HR"],
-        },
-      ],
-      footer: config.footer,
-    };
-
-    for (const role of ALL_ROLES) {
-      const visible = ids(getNavItems(role, withHrSection).main);
-      if (role === SystemRole.HR) {
-        expect(visible).toContain("employees");
-      } else {
-        expect(visible).not.toContain("employees");
-      }
-    }
-  });
-
   it("treats an empty roles list as everyone", () => {
     const openToAll: NavConfig = {
       main: [
@@ -85,6 +62,7 @@ describe("getNavItems", () => {
           roles: [],
         },
       ],
+      sections: [],
       footer: [],
     };
 
@@ -94,8 +72,70 @@ describe("getNavItems", () => {
   });
 });
 
+describe("People > Employees section", () => {
+  it("shows People > Employees to HR, after the main menu", () => {
+    const nav = getNavItems(SystemRole.HR, config);
+
+    expect(nav.sections).toHaveLength(1);
+    expect(nav.sections[0].label).toBe("People");
+    expect(ids(nav.sections[0].items)).toEqual(["employees"]);
+    expect(nav.sections[0].items[0].href).toBe("/hr/employees");
+    expect(ids(getAllNavItems(nav))).toEqual([
+      "dashboard",
+      "timesheet",
+      "projects",
+      "insights",
+      "calendar",
+      "employees",
+      "settings",
+      "help",
+    ]);
+  });
+
+  it.each(NOT_HR)("hides the whole People section from %s", (role) => {
+    const nav = getNavItems(role, config);
+
+    expect(nav.sections).toEqual([]);
+    expect(ids(getAllNavItems(nav))).not.toContain("employees");
+  });
+
+  it("drops a section only when none of its items are visible", () => {
+    const mixed: NavConfig = {
+      main: [],
+      sections: [
+        {
+          id: "team",
+          label: "Team",
+          items: [
+            {
+              id: "approvals",
+              label: "Approvals",
+              href: "/department/approvals",
+              icon: "dashboard",
+              roles: ["DEPARTMENT_HEAD"],
+            },
+            {
+              id: "employees",
+              label: "Employees",
+              href: "/hr/employees",
+              icon: "people",
+              roles: ["HR"],
+            },
+          ],
+        },
+      ],
+      footer: [],
+    };
+
+    expect(ids(getNavItems("HR", mixed).sections[0].items)).toEqual([
+      "employees",
+    ]);
+    expect(getNavItems("EMPLOYEE", mixed).sections).toEqual([]);
+  });
+});
+
 describe("active menu item", () => {
-  const items = [...config.main, ...config.footer];
+  const items = getAllNavItems(config);
 
   it.each([
     ["/dashboard", "dashboard"],
@@ -104,11 +144,14 @@ describe("active menu item", () => {
     ["/projects/abc123/team", "projects"],
     ["/settings/connections", "settings"],
     ["/calendar/", "calendar"],
+    ["/hr/employees", "employees"],
+    ["/hr/employees/new", "employees"],
+    ["/hr/employees/cm123abc", "employees"],
   ])("%s highlights %s", (pathname, expected) => {
     expect(getActiveNavItemId(pathname, items)).toBe(expected);
   });
 
-  it.each(["/", "/sign-in", "/timesheets", "/hr/employees"])(
+  it.each(["/", "/sign-in", "/timesheets", "/hr"])(
     "%s highlights nothing",
     (pathname) => {
       expect(getActiveNavItemId(pathname, items)).toBeNull();

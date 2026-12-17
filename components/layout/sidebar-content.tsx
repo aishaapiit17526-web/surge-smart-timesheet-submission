@@ -3,11 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useId } from "react";
 import {
   getActiveNavItemId,
+  getAllNavItems,
   type NavConfig,
   type NavCounts,
   type NavItem,
+  type NavSection,
 } from "@/lib/navigation";
 import { NavIcon } from "./icons";
 import { ProfileMenu, type SidebarProfile } from "./profile-menu";
@@ -28,7 +31,7 @@ export function SidebarContent({
   onNavigate,
 }: SidebarContentProps) {
   const pathname = usePathname();
-  const activeId = getActiveNavItemId(pathname, [...nav.main, ...nav.footer]);
+  const activeId = getActiveNavItemId(pathname, getAllNavItems(nav));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6">
@@ -37,13 +40,22 @@ export function SidebarContent({
       <div className="-m-1 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-1">
         <SurgeLogo className="ml-3 self-start" />
 
-        <nav aria-label="Main" className="flex flex-1 flex-col gap-6">
+        <nav aria-label="Main" className="flex flex-1 flex-col gap-[22px]">
           <NavList
             items={nav.main}
             activeId={activeId}
             counts={counts}
             onNavigate={onNavigate}
           />
+          {nav.sections.map((section) => (
+            <NavSectionGroup
+              key={section.id}
+              section={section}
+              activeId={activeId}
+              counts={counts}
+              onNavigate={onNavigate}
+            />
+          ))}
           <NavList
             items={nav.footer}
             activeId={activeId}
@@ -79,6 +91,36 @@ export function SurgeLogo({ className = "" }: { className?: string }) {
         className={`hidden h-[30px] w-auto dark:block ${className}`}
       />
     </>
+  );
+}
+
+/** A labelled group of links, e.g. "People" > Employees for HR */
+function NavSectionGroup({
+  section,
+  activeId,
+  counts,
+  onNavigate,
+}: {
+  section: NavSection;
+  activeId: string | null;
+  counts?: NavCounts;
+  onNavigate?: () => void;
+}) {
+  // useId, because the sidebar is rendered twice (desktop and mobile drawer)
+  const labelId = useId();
+
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">
+      <span id={labelId} className="text-sub px-3 text-xs font-medium">
+        {section.label}
+      </span>
+      <NavList
+        items={section.items}
+        activeId={activeId}
+        counts={counts}
+        onNavigate={onNavigate}
+      />
+    </div>
   );
 }
 

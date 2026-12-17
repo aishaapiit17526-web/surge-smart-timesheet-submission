@@ -1,6 +1,10 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient, SystemRole } from "../generated/prisma/client";
+import {
+  EmploymentType,
+  PrismaClient,
+  SystemRole,
+} from "../generated/prisma/client";
 
 // ---------------------------------------------------------------------------
 // LOGIN EMAILS
@@ -137,7 +141,14 @@ async function main() {
     const profile = await prisma.employeeProfile.upsert({
       where: { employeeNo: employee.employeeNo },
       update: data,
-      create: { employeeNo: employee.employeeNo, ...data },
+      // Seeded employees start Full-time and active. Set on create only, so
+      // running the seed again never reactivates someone HR has deactivated.
+      create: {
+        employeeNo: employee.employeeNo,
+        ...data,
+        employmentType: EmploymentType.FULL_TIME,
+        isActive: true,
+      },
     });
     employeeIds[employee.employeeNo] = profile.id;
   }

@@ -2,21 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { getInitials } from "@/lib/initials";
 import { ChevronUpIcon, SignOutIcon } from "./icons";
 
 export interface SidebarProfile {
   name: string;
   jobTitle: string;
   email: string;
-}
-
-/** "Sachini Rajapaksha" -> "SR", "Madonna" -> "M" */
-export function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "?";
-  const first = words[0][0];
-  const last = words.length > 1 ? words[words.length - 1][0] : "";
-  return `${first}${last}`.toUpperCase();
 }
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"]';

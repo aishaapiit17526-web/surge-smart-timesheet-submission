@@ -84,6 +84,12 @@ enum SystemRole {
   IT_ADMIN
 }
 
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+}
+
 enum ConnectorType {
   JIRA
   GITHUB
@@ -122,19 +128,20 @@ model Department {
 
 // F2: created by HR before the employee ever signs in
 model EmployeeProfile {
-  id           String     @id @default(cuid())
-  employeeNo   String     @unique
-  fullName     String
-  email        String     @unique
-  jobTitle     String
-  systemRole   SystemRole @default(EMPLOYEE)
-  departmentId String
-  department   Department @relation("DepartmentMembers", fields: [departmentId], references: [id])
-  userId       String?    @unique // linked on first Microsoft sign-in
-  user         User?      @relation(fields: [userId], references: [id])
-  isActive     Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id             String         @id @default(cuid())
+  employeeNo     String         @unique
+  fullName       String
+  email          String         @unique
+  jobTitle       String
+  systemRole     SystemRole     @default(EMPLOYEE)
+  departmentId   String
+  department     Department     @relation("DepartmentMembers", fields: [departmentId], references: [id])
+  userId         String?        @unique // linked on first Microsoft sign-in
+  user           User?          @relation(fields: [userId], references: [id])
+  isActive       Boolean        @default(true) // false = deactivated by HR (never deleted)
+  employmentType EmploymentType @default(FULL_TIME)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   headOf            Department?         @relation("DepartmentHead")
   managedProjects   Project[]           @relation("ProjectManager")

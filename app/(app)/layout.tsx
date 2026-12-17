@@ -13,8 +13,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // employee profile. No session -> /sign-in; no profile -> /sign-in?error=not_enrolled
   const employee = await requireEmployee();
 
-  // Everyone sees the employee menu for now; getNavItems filters by role
-  // once role-only items are added to lib/navigation.ts.
+  // Everyone sees the employee menu; getNavItems adds role-only sections
+  // (e.g. "People" for HR) from lib/navigation.ts.
   const nav = getNavItems(employee.systemRole);
   // getSession() is cached, so this reuses the lookup requireEmployee() made.
   // The signed-in account's email, or the profile's work email as a fallback.

@@ -4,9 +4,9 @@ import type { SystemRole } from "@/generated/prisma/enums";
  * Sidebar menu config. Plain data only (no React), so it can be unit-tested
  * and passed from the server layout to the client sidebar.
  *
- * Role sections (Department Head, HR, IT) are still being decided. To add
- * one later, add items with a `roles` list here; the sidebar components
- * don't need to change.
+ * Role-only pages go in `sections` (e.g. HR's "People"), with a `roles` list
+ * on each item. A section with no visible items is left out. Department Head
+ * and IT sections can be added the same way; the sidebar doesn't change.
  */
 
 export type NavIconName =
@@ -15,6 +15,7 @@ export type NavIconName =
   | "projects"
   | "insights"
   | "calendar"
+  | "people"
   | "settings"
   | "help";
 
@@ -29,9 +30,18 @@ export interface NavItem {
   external?: boolean;
 }
 
+/** A labelled group under the main menu, e.g. "People" for HR */
+export interface NavSection {
+  id: string;
+  label: string;
+  items: NavItem[];
+}
+
 export interface NavConfig {
   /** Main menu at the top of the sidebar */
   main: NavItem[];
+  /** Labelled groups below the main menu */
+  sections: NavSection[];
   /** Items pinned to the bottom, above the profile button */
   footer: NavItem[];
 }
@@ -77,6 +87,21 @@ export function buildNavConfig(
         icon: "calendar",
       },
     ],
+    sections: [
+      {
+        id: "people",
+        label: "People",
+        items: [
+          {
+            id: "employees",
+            label: "Employees",
+            href: "/hr/employees",
+            icon: "people",
+            roles: ["HR"],
+          },
+        ],
+      },
+    ],
     footer: [
       {
         id: "settings",
@@ -111,8 +136,23 @@ export function getNavItems(
 ): NavConfig {
   return {
     main: config.main.filter((item) => isVisibleTo(item, role)),
+    sections: config.sections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) => isVisibleTo(item, role)),
+      }))
+      .filter((section) => section.items.length > 0),
     footer: config.footer.filter((item) => isVisibleTo(item, role)),
   };
+}
+
+/** Every item in the menu, in display order */
+export function getAllNavItems(nav: NavConfig): NavItem[] {
+  return [
+    ...nav.main,
+    ...nav.sections.flatMap((section) => section.items),
+    ...nav.footer,
+  ];
 }
 
 /** True when `pathname` is the item's page or one of its sub-pages. */

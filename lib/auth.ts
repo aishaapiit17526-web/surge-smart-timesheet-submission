@@ -6,6 +6,14 @@ import { isDevLoginEnabled } from "@/lib/dev-login";
 import { devLogin } from "@/lib/dev-login-plugin";
 import { prisma } from "@/lib/prisma";
 
+/** Makes Better Auth redirect to /sign-in?error=DEACTIVATED */
+function deactivatedError() {
+  return new APIError("FORBIDDEN", {
+    code: "DEACTIVATED",
+    message: "This employee has been deactivated.",
+  });
+}
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, { provider: "postgresql" }),
   socialProviders: {
@@ -27,13 +35,14 @@ export const auth = betterAuth({
             where: { email: user.email.toLowerCase() },
             select: { isActive: true },
           });
-          if (!employee?.isActive) {
+          if (!employee) {
             // The code makes Better Auth redirect to /sign-in?error=NOT_ENROLLED
             throw new APIError("FORBIDDEN", {
               code: "NOT_ENROLLED",
-              message: "No active employee profile exists for this email.",
+              message: "No employee profile exists for this email.",
             });
           }
+          if (!employee.isActive) throw deactivatedError();
         },
         // Runs after the user row is saved: link it to the employee profile.
         after: async (user) => {
@@ -41,6 +50,19 @@ export const auth = betterAuth({
             where: { email: user.email.toLowerCase() },
             data: { userId: user.id },
           });
+        },
+      },
+    },
+    session: {
+      create: {
+        // Someone HR has deactivated can't sign in again. (Sessions they
+        // already have stop working too: see requireEmployee().)
+        before: async (session) => {
+          const employee = await prisma.employeeProfile.findUnique({
+            where: { userId: session.userId },
+            select: { isActive: true },
+          });
+          if (employee && !employee.isActive) throw deactivatedError();
         },
       },
     },
