@@ -1,6 +1,6 @@
-// Decorative background behind the signed-in app, from the design: two soft
-// red glows, faint guide lines, a grey curve and the stepped red line with
-// square markers. Colours come from the theme variables in globals.css.
+// Decorative background behind the signed-in app, from the design: a soft
+// red glow at the bottom, faint guide lines, a grey curve and the stepped red
+// line with square markers. Colours come from the theme variables in globals.css.
 
 const MARKERS: Array<[number, number]> = [
   [295, 815],
@@ -23,13 +23,8 @@ export function AppBackground() {
           background:
             "radial-gradient(closest-side, var(--glow-low), transparent)",
         }}
-      />
-      <div
-        className="absolute top-[-260px] right-[-200px] h-[560px] w-[760px]"
-        style={{
-          background:
-            "radial-gradient(closest-side, var(--glow-high), transparent)",
-        }}
+      
+      
       />
       <svg
         viewBox="0 0 1440 900"
