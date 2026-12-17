@@ -52,6 +52,7 @@ export function AppBackground() {
           d="M-10 820 H300 C360 820 380 700 440 700 H640 C700 700 720 560 780 560 H980 C1040 560 1060 400 1120 400 H1450"
           fill="none"
           strokeWidth={3}
+          strokeOpacity={0.35}
           style={{ stroke: "var(--brand)" }}
         />
         {MARKERS.map(([x, y]) => (

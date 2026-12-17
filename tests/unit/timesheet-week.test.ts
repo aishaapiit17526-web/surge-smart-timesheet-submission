@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+import {
+  addDays,
+  blockPosition,
+  canLogTime,
+  checkNewEntry,
+  durationHours,
+  formatHours,
+  formatLongDate,
+  fromMinutes,
+  hoursOnDate,
+  isReminderDue,
+  isWeekEditable,
+  lastLoggableDay,
+  overtimeHours,
+  submitReminderAt,
+  totalHours,
+  weekDates,
+  weekRangeLabel,
+  type NewEntryInput,
+  type TimeEntry,
+  type TimesheetWeek,
+} from "@/lib/timesheet/week";
+
+const ENTRIES: TimeEntry[] = [
+  {
+    id: "a",
+    projectId: "edu",
+    date: "2026-12-16",
+    start: "09:00",
+    end: "12:30",
+    note: "Login validation",
+  },
+  {
+    id: "b",
+    projectId: "fit",
+    date: "2026-12-17",
+    start: "09:00",
+    end: "11:00",
+    note: "PR review",
+  },
+];
+
+const GOOD: NewEntryInput = {
+  date: "2026-12-16",
+  start: "14:00",
+  end: "17:00",
+  projectId: "edu",
+  note: "Login validation tests",
+};
+
+describe("dates", () => {
+  it("lists Monday to Friday of a week", () => {
+    expect(weekDates("2026-12-14")).toEqual([
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+    ]);
+  });
+
+  it("adds days across a month end", () => {
+    expect(addDays("2026-11-30", 2)).toBe("2026-12-02");
+  });
+
+  it("labels a week, including one that spans two months", () => {
+    expect(weekRangeLabel("2026-12-14")).toBe("14–18 Dec");
+    expect(weekRangeLabel("2026-11-30")).toBe("30 Nov–4 Dec");
+  });
+
+  it("formats a long date", () => {
+    expect(formatLongDate("2026-12-16")).toBe("Wed, 16 Dec 2026");
+  });
+
+  it("only lets time be added to today or earlier", () => {
+    expect(canLogTime("2026-12-16", "2026-12-17")).toBe(true);
+    expect(canLogTime("2026-12-17", "2026-12-17")).toBe(true);
+    expect(canLogTime("2026-12-18", "2026-12-17")).toBe(false);
+  });
+});
+
+describe("hours", () => {
+  it("works out the duration from start and end", () => {
+    expect(durationHours("14:00", "17:00")).toBe(3);
+    expect(durationHours("09:00", "12:30")).toBe(3.5);
+    expect(durationHours("12:00", "11:00")).toBe(0);
+  });
+
+  it("formats hours", () => {
+    expect(formatHours(3.5)).toBe("3.5 h");
+    expect(formatHours(8)).toBe("8 h");
+  });
+
+  it("adds up hours per day and per week", () => {
+    expect(hoursOnDate(ENTRIES, "2026-12-16")).toBe(3.5);
+    expect(totalHours(ENTRIES)).toBe(5.5);
+  });
+
+  it("only counts overtime above 40 hours", () => {
+    expect(overtimeHours(21.5)).toBe(0);
+    expect(overtimeHours(40)).toBe(0);
+    expect(overtimeHours(44.5)).toBe(4.5);
+  });
+
+  it("places a block on the calendar from 09:00", () => {
+    expect(blockPosition("09:00", "12:30", 60)).toEqual({
+      top: 0,
+      height: 210,
+    });
+    expect(blockPosition("14:00", "17:00", 60)).toEqual({
+      top: 300,
+      height: 180,
+    });
+  });
+});
+
+describe("checkNewEntry", () => {
+  const today = "2026-12-17";
+
+  it("accepts a valid entry", () => {
+    expect(checkNewEntry(GOOD, today, ENTRIES)).toBeNull();
+  });
+
+  it("rejects a future day", () => {
+    expect(
+      checkNewEntry({ ...GOOD, date: "2026-12-18" }, today, ENTRIES),
+    ).toMatch(/today or an earlier day/);
+  });
+
+  it("rejects an end time before the start time", () => {
+    expect(
+      checkNewEntry({ ...GOOD, start: "17:00", end: "14:00" }, today, ENTRIES),
+    ).toMatch(/after the start time/);
+  });
+
+  it("rejects missing times, project or note", () => {
+    expect(checkNewEntry({ ...GOOD, start: "" }, today, ENTRIES)).toMatch(
+      /start time/,
+    );
+    expect(checkNewEntry({ ...GOOD, projectId: "" }, today, ENTRIES)).toMatch(
+      /project/,
+    );
+    expect(checkNewEntry({ ...GOOD, note: "  " }, today, ENTRIES)).toMatch(
+      /note/,
+    );
+  });
+
+  it("rejects time that overlaps the report, but allows time right after", () => {
+    expect(
+      checkNewEntry({ ...GOOD, start: "12:00", end: "13:00" }, today, ENTRIES),
+    ).toMatch(/overlaps/);
+    expect(
+      checkNewEntry({ ...GOOD, start: "12:30", end: "13:00" }, today, ENTRIES),
+    ).toBeNull();
+  });
+});
+
+describe("weeks", () => {
+  it("turns minutes back into a time", () => {
+    expect(fromMinutes(570)).toBe("09:30");
+    expect(fromMinutes(17 * 60)).toBe("17:00");
+  });
+
+  it("lets drafts and sent-back weeks be edited, but not submitted ones", () => {
+    expect(isWeekEditable("DRAFT")).toBe(true);
+    expect(isWeekEditable("REJECTED")).toBe(true);
+    expect(isWeekEditable("SUBMITTED")).toBe(false);
+    expect(isWeekEditable("APPROVED")).toBe(false);
+  });
+
+  it("picks today for this week and Friday for a past week", () => {
+    expect(lastLoggableDay("2026-12-14", "2026-12-17")).toBe("2026-12-17");
+    expect(lastLoggableDay("2026-12-07", "2026-12-17")).toBe("2026-12-11");
+  });
+});
+
+describe("submit reminder", () => {
+  const week = (status: TimesheetWeek["status"]): TimesheetWeek => ({
+    weekStart: "2026-12-14",
+    status,
+    statusLabel: "",
+    submittedNote: "",
+    decisionNote: "",
+    entries: [],
+    meetings: [],
+  });
+
+  it("is set for Friday 18:00, one hour after the working day ends", () => {
+    expect(submitReminderAt("2026-12-14")).toEqual({
+      date: "2026-12-18",
+      time: "18:00",
+    });
+  });
+
+  it("is due from Friday 18:00 if the week isn't submitted", () => {
+    expect(isReminderDue(week("DRAFT"), "2026-12-18", "17:59")).toBe(false);
+    expect(isReminderDue(week("DRAFT"), "2026-12-18", "18:00")).toBe(true);
+    expect(isReminderDue(week("REJECTED"), "2026-12-21", "09:00")).toBe(true);
+  });
+
+  it("is never due for a submitted or approved week", () => {
+    expect(isReminderDue(week("SUBMITTED"), "2026-12-21", "09:00")).toBe(false);
+    expect(isReminderDue(week("APPROVED"), "2026-12-21", "09:00")).toBe(false);
+  });
+});

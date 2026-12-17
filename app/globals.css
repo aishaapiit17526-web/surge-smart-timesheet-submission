@@ -259,3 +259,13 @@ body {
     outline-offset: 2px;
   }
 }
+
+/* My timesheet: the red overtime bar grows in from the left */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
