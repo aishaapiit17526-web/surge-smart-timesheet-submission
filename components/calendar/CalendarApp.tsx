@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Select } from "@/components/ui/select";
 import { commitmentCountLine } from "@/lib/calendar/heading";
 import { showAddButton, type ActorContext } from "@/lib/calendar/permissions";
 import {
@@ -463,25 +464,23 @@ function CalendarScreen() {
           )}
         </div>
         {(scopes.viewing.length > 1 || kind === "employee") && (
-          <label>
+          <label className="max-[480px]:w-full">
             <span className="sc-sr">Viewing</span>
-            <select
-              className="sc-select"
+            <Select
+              shape="pill"
               value={view}
-              onChange={(e) => setView(e.target.value)}
-            >
-              {scopes.viewing.map((v) => {
-                const value = v.id ? `${v.kind}:${v.id}` : v.kind;
-                return (
-                  <option key={value} value={value}>
-                    {v.label}
-                  </option>
-                );
-              })}
-              {kind === "employee" && (
-                <option value={view}>{employeeName || "Employee"}</option>
-              )}
-            </select>
+              onValueChange={setView}
+              options={[
+                ...scopes.viewing.map((v) => ({
+                  value: v.id ? `${v.kind}:${v.id}` : v.kind,
+                  label: v.label,
+                })),
+                ...(kind === "employee"
+                  ? [{ value: view, label: employeeName || "Employee" }]
+                  : []),
+              ]}
+              className="w-60 max-[480px]:w-full"
+            />
           </label>
         )}
       </div>

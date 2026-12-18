@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { Select } from "@/components/ui/select";
 import {
   availableQuickReminders,
   canScheduleReminders,
@@ -135,16 +136,18 @@ function AddReminder({
             aria-describedby={noteId}
             aria-invalid={!!problem}
           />
-          <select
-            className="sc-input"
+          <Select
+            size="sm"
             value={unit}
-            onChange={(e) => setUnit(e.target.value as ReminderUnit)}
+            onValueChange={(value) => setUnit(value as ReminderUnit)}
             aria-label="Unit"
-          >
-            <option value="minutes">minutes before</option>
-            <option value="hours">hours before</option>
-            <option value="days">days before</option>
-          </select>
+            options={[
+              { value: "minutes", label: "minutes before" },
+              { value: "hours", label: "hours before" },
+              { value: "days", label: "days before" },
+            ]}
+            className="min-w-[130px] flex-1"
+          />
           <button
             type="submit"
             className="sc-btn sc-btn-sm sc-btn-primary"

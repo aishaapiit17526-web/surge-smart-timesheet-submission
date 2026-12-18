@@ -11,7 +11,8 @@ import {
 } from "react";
 import { InfoIcon } from "@/components/layout/icons";
 import { BUTTON_STYLES } from "@/components/ui/button";
-import { fieldClass, Select } from "@/components/ui/field";
+import { fieldClass } from "@/components/ui/field";
+import { Select, type SelectOption } from "@/components/ui/select";
 import type { SystemRole } from "@/generated/prisma/enums";
 import {
   EMPLOYMENT_TYPE_LABELS,
@@ -196,28 +197,22 @@ function FormBody({
           <SelectField
             {...field("departmentId")}
             label="Department"
+            placeholder="Choose a department"
+            options={departments.map((department) => ({
+              value: department.id,
+              label: department.name,
+            }))}
             className="flex-[1_1_300px]"
-          >
-            <option value="" disabled>
-              Choose a department
-            </option>
-            {departments.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </SelectField>
+          />
           <SelectField
             {...field("systemRole")}
             label="System role"
+            options={roleOptions.map((role) => ({
+              value: role,
+              label: ROLE_LABELS[role],
+            }))}
             className="flex-[1_1_300px]"
-          >
-            {roleOptions.map((role) => (
-              <option key={role} value={role}>
-                {ROLE_LABELS[role]}
-              </option>
-            ))}
-          </SelectField>
+          />
         </div>
 
         <div className="border-row-line flex flex-col gap-3.5 border-t pt-5">
@@ -387,9 +382,10 @@ function TextField({
 }
 
 function SelectField({
-  children,
+  options,
+  placeholder,
   ...props
-}: FieldProps & { children: ReactNode }) {
+}: FieldProps & { options: SelectOption[]; placeholder?: string }) {
   const { id, name, defaultValue, error } = props;
   return (
     <FieldShell {...props}>
@@ -397,13 +393,13 @@ function SelectField({
         id={id}
         name={name}
         defaultValue={defaultValue}
+        options={options}
+        placeholder={placeholder}
         required
         invalid={Boolean(error)}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, props)}
-      >
-        {children}
-      </Select>
+      />
     </FieldShell>
   );
 }

@@ -1,9 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { SearchIcon } from "@/components/layout/icons";
-import { fieldClass, Select } from "@/components/ui/field";
+import { fieldClass } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import {
   EMPLOYEE_STATUSES,
   STATUS_LABELS,
@@ -23,8 +30,8 @@ interface EmployeeFiltersProps {
 /**
  * Search box, Department and Status filters, and the number of results.
  * The filters live in the URL (?q=&department=&status=), so a filtered list
- * can be bookmarked or shared, and Back works. Without JavaScript the form
- * still works as a normal search form.
+ * can be bookmarked or shared, and Back works. Without JavaScript the
+ * search box still works as a normal search form.
  */
 export function EmployeeFilters({
   search,
@@ -38,33 +45,43 @@ export function EmployeeFilters({
   const formRef = useRef<HTMLFormElement>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // When the URL changes some other way (Back, or "Clear filters"), show its
-  // filters. A field being used keeps what the person is typing or choosing.
+  // The dropdowns show the URL's filters, and change at once when picked
+  const [departmentValue, setDepartmentValue] = useState(departmentId);
+  const [statusValue, setStatusValue] = useState(status);
+  const [urlFilters, setUrlFilters] = useState({ departmentId, status });
+  if (
+    urlFilters.departmentId !== departmentId ||
+    urlFilters.status !== status
+  ) {
+    // The URL changed (a pick, Back, or "Clear filters"): show its filters
+    setUrlFilters({ departmentId, status });
+    setDepartmentValue(departmentId);
+    setStatusValue(status);
+  }
+
+  // When the URL changes some other way, the search box shows its search too,
+  // unless the person is typing in it
   useEffect(() => {
-    const form = formRef.current;
-    if (!form) return;
-    const values = { q: search, department: departmentId, status };
-    for (const [name, value] of Object.entries(values)) {
-      const field = form.elements.namedItem(name);
-      if (
-        (field instanceof HTMLInputElement ||
-          field instanceof HTMLSelectElement) &&
-        field !== document.activeElement
-      ) {
-        field.value = value;
-      }
+    const field = formRef.current?.elements.namedItem("q");
+    if (field instanceof HTMLInputElement && field !== document.activeElement) {
+      field.value = search;
     }
-  }, [search, departmentId, status]);
+  }, [search]);
 
   useEffect(() => () => clearTimeout(searchTimer.current), []);
 
-  function applyFilters() {
+  /** Puts the form's filters in the URL. `changed` is a dropdown just picked. */
+  function applyFilters(changed?: Record<string, string>) {
     const form = formRef.current;
     if (!form) return;
     clearTimeout(searchTimer.current);
 
+    const values = new FormData(form);
+    for (const [name, value] of Object.entries(changed ?? {})) {
+      values.set(name, value);
+    }
     const params = new URLSearchParams();
-    for (const [name, value] of new FormData(form)) {
+    for (const [name, value] of values) {
       if (typeof value === "string" && value.trim() !== "") {
         params.set(name, value.trim());
       }
@@ -84,7 +101,7 @@ export function EmployeeFilters({
 
   function handleSearchInput() {
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(applyFilters, SEARCH_DELAY_MS);
+    searchTimer.current = setTimeout(() => applyFilters(), SEARCH_DELAY_MS);
   }
 
   return (
@@ -118,28 +135,38 @@ export function EmployeeFilters({
           <span className="sr-only">Department</span>
           <Select
             name="department"
-            defaultValue={departmentId}
-            onChange={applyFilters}
-          >
-            <option value="">All departments</option>
-            {departments.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </Select>
+            value={departmentValue}
+            onValueChange={(value) => {
+              setDepartmentValue(value);
+              applyFilters({ department: value });
+            }}
+            options={[
+              { value: "", label: "All departments" },
+              ...departments.map((department) => ({
+                value: department.id,
+                label: department.name,
+              })),
+            ]}
+          />
         </label>
 
         <label className="min-w-40 flex-[0_1_180px]">
           <span className="sr-only">Status</span>
-          <Select name="status" defaultValue={status} onChange={applyFilters}>
-            <option value="">All statuses</option>
-            {EMPLOYEE_STATUSES.map((value) => (
-              <option key={value} value={value}>
-                {STATUS_LABELS[value]}
-              </option>
-            ))}
-          </Select>
+          <Select
+            name="status"
+            value={statusValue}
+            onValueChange={(value) => {
+              setStatusValue(value as EmployeeStatus | "");
+              applyFilters({ status: value });
+            }}
+            options={[
+              { value: "", label: "All statuses" },
+              ...EMPLOYEE_STATUSES.map((value) => ({
+                value,
+                label: STATUS_LABELS[value],
+              })),
+            ]}
+          />
         </label>
 
         {/* Read out when the number of results changes */}

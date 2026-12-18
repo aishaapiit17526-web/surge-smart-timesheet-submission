@@ -16,7 +16,7 @@ import {
 } from "@/components/layout/icons";
 import { Avatar } from "@/components/ui/avatar";
 import { BUTTON_STYLES } from "@/components/ui/button";
-import { Select } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import {
   ASSIGNABLE_PROJECT_ROLES,
@@ -280,23 +280,14 @@ function RoleSelect({
         <Select
           id={id}
           value={value}
+          // Red border while no role is set; "Choose a role" is grey
           invalid={!value}
+          placeholder="Choose a role"
+          options={options.map((role) => ({ value: role, label: role }))}
           aria-describedby={errorId}
-          onChange={(event) => void handleChange(event.target.value)}
-          // "Choose a role" is grey, like a placeholder
-          className={`w-60 flex-none ${value ? "" : "[&_select]:text-sub"}`}
-        >
-          {!value && (
-            <option value="" disabled>
-              Choose a role
-            </option>
-          )}
-          {options.map((role) => (
-            <option key={role} value={role}>
-              {role}
-            </option>
-          ))}
-        </Select>
+          onValueChange={(role) => void handleChange(role)}
+          className="w-60 flex-none"
+        />
         <span
           aria-live="polite"
           className="text-sub inline-flex items-center gap-1 text-[13px] whitespace-nowrap"

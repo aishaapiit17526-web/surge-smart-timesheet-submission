@@ -213,6 +213,17 @@
 @theme {
   /* The sidebar turns into a drawer below this width: desktop:… / max-desktop:… */
   --breakpoint-desktop: 56.25rem; /* 900px */
+
+  /* Dropdown lists fade and grow in from where they open. Use it with
+     motion-safe: so it stays still for people who asked for less motion. */
+  --animate-popover-in: popover-in 0.12s ease-out;
+
+  @keyframes popover-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
 }
 
 body {

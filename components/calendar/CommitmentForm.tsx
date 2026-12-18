@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { Select } from "@/components/ui/select";
 import {
   DEFAULT_REMINDER_MINUTES,
   type ReminderTarget,
@@ -329,20 +330,17 @@ export function CommitmentForm({
         {!editing && scopeOptions.length > 1 && (
           <label className="sc-field">
             <span>{category === "PROJECT" ? "Project" : "Department"}</span>
-            <select
-              className="sc-input"
+            <Select
               value={effectiveScope ?? ""}
-              onChange={(e) => {
-                setScopeId(e.target.value);
+              onValueChange={(value) => {
+                setScopeId(value);
                 setWholeGroup(false);
               }}
-            >
-              {scopeOptions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              options={scopeOptions.map((s) => ({
+                value: s.id,
+                label: s.name,
+              }))}
+            />
           </label>
         )}
 
