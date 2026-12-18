@@ -4,9 +4,10 @@ import type { SystemRole } from "@/generated/prisma/enums";
  * Sidebar menu config. Plain data only (no React), so it can be unit-tested
  * and passed from the server layout to the client sidebar.
  *
- * Role-only pages go in `sections` (e.g. HR's "People"), with a `roles` list
- * on each item. A section with no visible items is left out. Department Head
- * and IT sections can be added the same way; the sidebar doesn't change.
+ * Role-only pages go in `sections` ("Department" for Department Heads,
+ * "People" for HR), with a `roles` list on each item. A section with no
+ * visible items is left out. More sections (e.g. for IT) can be added the
+ * same way; the sidebar doesn't change.
  */
 
 export type NavIconName =
@@ -16,6 +17,7 @@ export type NavIconName =
   | "insights"
   | "calendar"
   | "people"
+  | "approvals"
   | "settings"
   | "help";
 
@@ -28,6 +30,11 @@ export interface NavItem {
   roles?: readonly SystemRole[];
   /** Leaves the app (for example a mailto: link), so it is never "current". */
   external?: boolean;
+  /**
+   * Pages outside `href` that also belong to this item, as path prefixes
+   * (anything starting with one). They win over a plain `href` match.
+   */
+  alsoActiveFor?: readonly string[];
 }
 
 /** A labelled group under the main menu, e.g. "People" for HR */
@@ -88,6 +95,30 @@ export function buildNavConfig(
       },
     ],
     sections: [
+      {
+        id: "department",
+        label: "Department",
+        items: [
+          {
+            id: "department-projects",
+            label: "Projects",
+            href: "/department/projects",
+            icon: "projects",
+            roles: ["DEPARTMENT_HEAD"],
+            // A Department Head reaches project team pages from here, so
+            // those stay under Department > Projects rather than My projects
+            alsoActiveFor: ["/projects/"],
+          },
+          {
+            // Placeholder page until timesheet approvals are built (F8)
+            id: "approvals",
+            label: "Approvals",
+            href: "/department/approvals",
+            icon: "approvals",
+            roles: ["DEPARTMENT_HEAD"],
+          },
+        ],
+      },
       {
         id: "people",
         label: "People",
@@ -164,13 +195,21 @@ export function isNavItemActive(pathname: string, item: NavItem): boolean {
 }
 
 /**
- * The id of the item to highlight for `pathname`, or null. When several
- * match (e.g. /department and /department/approvals), the longest wins.
+ * The id of the item to highlight for `pathname`, or null. An item's
+ * `alsoActiveFor` pages come first; otherwise, when several match (e.g.
+ * /department and /department/approvals), the longest href wins.
  */
 export function getActiveNavItemId(
   pathname: string,
   items: NavItem[],
 ): string | null {
+  const claimed = items.find(
+    (item) =>
+      !item.external &&
+      item.alsoActiveFor?.some((prefix) => pathname.startsWith(prefix)),
+  );
+  if (claimed) return claimed.id;
+
   let active: NavItem | null = null;
 
   for (const item of items) {

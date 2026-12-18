@@ -12,8 +12,13 @@ import {
 
 const ALL_ROLES = Object.values(SystemRole);
 const NOT_HR = ALL_ROLES.filter((role) => role !== SystemRole.HR);
+const NOT_DEPARTMENT_HEAD = ALL_ROLES.filter(
+  (role) => role !== SystemRole.DEPARTMENT_HEAD,
+);
 const config = buildNavConfig("it-support@example.com");
 const ids = (items: NavItem[]) => items.map((item) => item.id);
+const sectionIds = (nav: NavConfig) =>
+  nav.sections.map((section) => section.id);
 
 describe("getNavItems", () => {
   it.each(ALL_ROLES)("gives %s the employee menu in order", (role) => {
@@ -95,7 +100,7 @@ describe("People > Employees section", () => {
   it.each(NOT_HR)("hides the whole People section from %s", (role) => {
     const nav = getNavItems(role, config);
 
-    expect(nav.sections).toEqual([]);
+    expect(sectionIds(nav)).not.toContain("people");
     expect(ids(getAllNavItems(nav))).not.toContain("employees");
   });
 
@@ -134,6 +139,62 @@ describe("People > Employees section", () => {
   });
 });
 
+describe("Department section", () => {
+  it("shows Department > Projects and Approvals to a Department Head", () => {
+    const nav = getNavItems(SystemRole.DEPARTMENT_HEAD, config);
+
+    expect(sectionIds(nav)).toEqual(["department"]);
+    expect(nav.sections[0].label).toBe("Department");
+    expect(ids(nav.sections[0].items)).toEqual([
+      "department-projects",
+      "approvals",
+    ]);
+    expect(nav.sections[0].items.map((item) => item.label)).toEqual([
+      "Projects",
+      "Approvals",
+    ]);
+    expect(nav.sections[0].items.map((item) => item.href)).toEqual([
+      "/department/projects",
+      "/department/approvals",
+    ]);
+  });
+
+  it("keeps the Department Head's normal menu, including My projects", () => {
+    const nav = getNavItems(SystemRole.DEPARTMENT_HEAD, config);
+
+    expect(ids(getAllNavItems(nav))).toEqual([
+      "dashboard",
+      "timesheet",
+      "projects",
+      "insights",
+      "calendar",
+      "department-projects",
+      "approvals",
+      "settings",
+      "help",
+    ]);
+  });
+
+  it.each(NOT_DEPARTMENT_HEAD)(
+    "hides the whole Department section from %s",
+    (role) => {
+      const nav = getNavItems(role, config);
+
+      expect(sectionIds(nav)).not.toContain("department");
+      expect(ids(getAllNavItems(nav))).not.toContain("department-projects");
+      expect(ids(getAllNavItems(nav))).not.toContain("approvals");
+    },
+  );
+
+  it("still shows HR only the People section", () => {
+    expect(sectionIds(getNavItems(SystemRole.HR, config))).toEqual(["people"]);
+  });
+
+  it("shows no sections at all to employees", () => {
+    expect(getNavItems(SystemRole.EMPLOYEE, config).sections).toEqual([]);
+  });
+});
+
 describe("active menu item", () => {
   const items = getAllNavItems(config);
 
@@ -141,12 +202,14 @@ describe("active menu item", () => {
     ["/dashboard", "dashboard"],
     ["/timesheet", "timesheet"],
     ["/timesheet/2026-12-14", "timesheet"],
-    ["/projects/abc123/team", "projects"],
+    ["/projects", "projects"],
     ["/settings/connections", "settings"],
     ["/calendar/", "calendar"],
     ["/hr/employees", "employees"],
     ["/hr/employees/new", "employees"],
     ["/hr/employees/cm123abc", "employees"],
+    ["/department/projects", "department-projects"],
+    ["/department/approvals", "approvals"],
   ])("%s highlights %s", (pathname, expected) => {
     expect(getActiveNavItemId(pathname, items)).toBe(expected);
   });
@@ -186,5 +249,26 @@ describe("active menu item", () => {
     const help = config.footer.find((item) => item.id === "help")!;
 
     expect(isNavItemActive("mailto:it-support@example.com", help)).toBe(false);
+  });
+
+  describe("project team pages", () => {
+    const activeFor = (role: SystemRole, pathname: string) =>
+      getActiveNavItemId(pathname, getAllNavItems(getNavItems(role, config)));
+
+    it("stay under Department > Projects for a Department Head", () => {
+      expect(
+        activeFor(SystemRole.DEPARTMENT_HEAD, "/projects/abc123/team"),
+      ).toBe("department-projects");
+    });
+
+    it("still highlight My projects on a Department Head's own list", () => {
+      expect(activeFor(SystemRole.DEPARTMENT_HEAD, "/projects")).toBe(
+        "projects",
+      );
+    });
+
+    it.each(NOT_DEPARTMENT_HEAD)("highlight My projects for %s", (role) => {
+      expect(activeFor(role, "/projects/abc123/team")).toBe("projects");
+    });
   });
 });

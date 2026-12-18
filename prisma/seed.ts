@@ -5,6 +5,10 @@ import {
   PrismaClient,
   SystemRole,
 } from "../generated/prisma/client";
+import {
+  PROJECT_MANAGER_ROLE,
+  type ProjectRole,
+} from "../lib/config/project-roles";
 
 // ---------------------------------------------------------------------------
 // LOGIN EMAILS
@@ -81,6 +85,64 @@ const EMPLOYEES: {
     systemRole: SystemRole.DEPARTMENT_HEAD,
     email: "nadeesha.fernando@example.com",
   },
+  // Technology team members (sample people for the project teams)
+  {
+    employeeNo: "SG-006",
+    fullName: "Sachini Rajapaksha",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "sachini.rajapaksha@example.com",
+  },
+  {
+    employeeNo: "SG-007",
+    fullName: "Kavindu Jayasuriya",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "kavindu.jayasuriya@example.com",
+  },
+  {
+    employeeNo: "SG-008",
+    fullName: "Hiruni Senanayake",
+    jobTitle: "QA Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "hiruni.senanayake@example.com",
+  },
+  {
+    employeeNo: "SG-009",
+    fullName: "Pasan Wijesinghe",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "pasan.wijesinghe@example.com",
+  },
+  {
+    employeeNo: "SG-010",
+    fullName: "Nimesha Perera",
+    jobTitle: "QA Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "nimesha.perera@example.com",
+  },
+  // Not on any project, so the Department Head's Projects page lists them
+  {
+    employeeNo: "SG-011",
+    fullName: "Imesh Fernando",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "imesh.fernando@example.com",
+  },
+  {
+    employeeNo: "SG-012",
+    fullName: "Ravindu Silva",
+    jobTitle: "DevOps Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "ravindu.silva@example.com",
+  },
 ];
 
 // Department -> employeeNo of its head. Human Resources and IT Operations have no head.
@@ -114,6 +176,26 @@ const PROJECTS: {
     jiraProjectKey: "FIT",
   },
 ];
+
+// Project code -> its sample team members (besides the PM, who is always on
+// the team as "Project Manager"). A null role shows as "Role not set".
+const TEAMS: Record<
+  string,
+  {
+    employeeNo: string;
+    projectRole: Exclude<ProjectRole, "Project Manager"> | null;
+  }[]
+> = {
+  EDU: [
+    { employeeNo: "SG-006", projectRole: "Frontend Developer" },
+    { employeeNo: "SG-007", projectRole: "Backend Developer" },
+    { employeeNo: "SG-008", projectRole: null },
+  ],
+  FIT: [
+    { employeeNo: "SG-009", projectRole: "Full-stack Developer" },
+    { employeeNo: "SG-010", projectRole: "QA Engineer" },
+  ],
+};
 
 async function main() {
   // 1. Departments (unique by name)
@@ -162,6 +244,7 @@ async function main() {
   }
 
   // 4. Projects (unique by code)
+  const projectIds: Record<string, string> = {};
   for (const project of PROJECTS) {
     const data = {
       name: project.name,
@@ -170,15 +253,60 @@ async function main() {
       managerId: employeeIds[project.managerEmployeeNo],
       jiraProjectKey: project.jiraProjectKey,
     };
-    await prisma.project.upsert({
+    const saved = await prisma.project.upsert({
       where: { code: project.code },
       update: data,
       create: { code: project.code, ...data },
     });
+    projectIds[project.code] = saved.id;
+  }
+
+  // 5. Project teams (unique by project + employee)
+  let teamMembers = 0;
+  for (const project of PROJECTS) {
+    const projectId = projectIds[project.code];
+    const managerId = employeeIds[project.managerEmployeeNo];
+    // Added by the head of the project's department (or the PM if none)
+    const headNo = DEPARTMENT_HEADS[project.department];
+    const assignedById = headNo ? employeeIds[headNo] : managerId;
+    const now = new Date();
+
+    // The PM is always on their own team, as "Project Manager"
+    await prisma.projectAssignment.upsert({
+      where: { projectId_employeeId: { projectId, employeeId: managerId } },
+      update: { projectRole: PROJECT_MANAGER_ROLE },
+      create: {
+        projectId,
+        employeeId: managerId,
+        assignedById,
+        projectRole: PROJECT_MANAGER_ROLE,
+        roleSetAt: now,
+      },
+    });
+
+    // Sample members only while the team is still empty, so running the
+    // seed again never re-adds someone the Department Head removed or
+    // undoes a role the PM changed.
+    const others = await prisma.projectAssignment.count({
+      where: { projectId, employeeId: { not: managerId } },
+    });
+    if (others > 0) continue;
+
+    const created = await prisma.projectAssignment.createMany({
+      data: (TEAMS[project.code] ?? []).map((member) => ({
+        projectId,
+        employeeId: employeeIds[member.employeeNo],
+        assignedById,
+        projectRole: member.projectRole,
+        roleSetAt: member.projectRole ? now : null,
+      })),
+      skipDuplicates: true,
+    });
+    teamMembers += created.count;
   }
 
   console.log(
-    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects.`,
+    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members.`,
   );
 }
 
