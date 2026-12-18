@@ -5,16 +5,26 @@
  * green, project blue, personal purple, restricted grey "Busy").
  * Scoped to .sc so other modules are unaffected. Light theme included;
  * dark applies with the app's `.dark` class (next-themes) or the OS setting.
- * Brand red and fonts come from the main app's tokens (app/globals.css,
- * lib/fonts.ts) when present; the fallbacks match those tokens.
+ * Neutral colours (page, glass panels, lines, text, fields, pop-ups), brand
+ * red and fonts come from the main app's theme (app/globals.css,
+ * lib/fonts.ts), so the calendar matches the other pages in light and dark.
+ * The fallbacks are only for the calendar on its own.
  */
 .sc {
-  --sc-bg: #f6f5f4;
-  --sc-panel: #ffffff;
-  --sc-panel-2: #f1f0ee;
-  --sc-line: #e3e1de;
-  --sc-text: #1b1b1d;
-  --sc-muted: #6b6a70;
+  --sc-bg: var(--background, #f6f5f4);
+  /* Solid surface: sticky grid header, dialogs and pop-ups */
+  --sc-panel: var(--surface, #ffffff);
+  --sc-panel-2: var(--chip, #f1f0ee);
+  --sc-line: var(--row-line, #e3e1de);
+  --sc-text: var(--text, #1b1b1d);
+  /* Headings, and dark pills with --sc-on-ink text (bg-ink text-background) */
+  --sc-ink: var(--ink, #000000);
+  --sc-on-ink: var(--background, #ffffff);
+  --sc-muted: var(--sub, #6b6a70);
+  --sc-glass: var(--glass-bg, var(--sc-panel));
+  --sc-field-bg: var(--field-bg, var(--sc-panel-2));
+  --sc-field-line: var(--field-border, var(--sc-line));
+  --sc-pop-line: var(--popover-border, var(--sc-line));
   --sc-red: var(--brand, #e91d27);
   /* White text on red: brand-strong gives 5.5:1 (brand red only 4.49:1). */
   --sc-red-strong: var(--brand-strong, #d0141e);
@@ -35,8 +45,13 @@
   --sc-busy-bg: #ecebe9;
   --sc-busy-fg: #4d4c52;
   --sc-busy-bd: #b9b7b3;
-  --sc-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.06);
-  --sc-radius: 18px;
+  --sc-shadow: var(
+    --glass-shadow,
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 8px 24px rgba(0, 0, 0, 0.06)
+  );
+  --sc-pop-shadow: var(--popover-shadow, var(--sc-shadow));
+  --sc-radius: 22px;
   color: var(--sc-text);
   background:
     radial-gradient(1200px 500px at 100% -10%, var(--sc-glow), transparent 60%),
@@ -48,12 +63,14 @@
 }
 :where(.dark) .sc,
 .sc.sc-dark {
-  --sc-bg: #0e0e10;
-  --sc-panel: #1c1c1f;
-  --sc-panel-2: #26262a;
-  --sc-line: #34343a;
-  --sc-text: #f2f2f3;
-  --sc-muted: #a3a3ab;
+  --sc-bg: var(--background, #0e0e10);
+  --sc-panel: var(--surface, #1c1c1f);
+  --sc-panel-2: var(--chip, #26262a);
+  --sc-line: var(--row-line, #34343a);
+  --sc-text: var(--text, #f2f2f3);
+  --sc-ink: var(--ink, #ffffff);
+  --sc-on-ink: var(--background, #0e0e10);
+  --sc-muted: var(--sub, #a3a3ab);
   --sc-red-text: #ff6b72;
   --sc-glow: rgba(225, 29, 42, 0.22);
   --sc-company-bg: #3d2f12;
@@ -71,17 +88,22 @@
   --sc-busy-bg: #232327;
   --sc-busy-fg: #d4d4d8;
   --sc-busy-bd: #5a5a62;
-  --sc-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px rgba(0, 0, 0, 0.35);
+  --sc-shadow: var(
+    --glass-shadow,
+    0 1px 0 rgba(255, 255, 255, 0.03) inset,
+    0 12px 32px rgba(0, 0, 0, 0.35)
+  );
 }
 @media (prefers-color-scheme: dark) {
   :root:not(.light) .sc:not(.sc-light) {
-    --sc-bg: #0e0e10;
-    --sc-panel: #1c1c1f;
-    --sc-panel-2: #26262a;
-    --sc-line: #34343a;
-    --sc-text: #f2f2f3;
-    --sc-muted: #a3a3ab;
+    --sc-bg: var(--background, #0e0e10);
+    --sc-panel: var(--surface, #1c1c1f);
+    --sc-panel-2: var(--chip, #26262a);
+    --sc-line: var(--row-line, #34343a);
+    --sc-text: var(--text, #f2f2f3);
+    --sc-ink: var(--ink, #ffffff);
+    --sc-on-ink: var(--background, #0e0e10);
+    --sc-muted: var(--sub, #a3a3ab);
     --sc-red-text: #ff6b72;
     --sc-glow: rgba(225, 29, 42, 0.22);
     --sc-company-bg: #3d2f12;
@@ -148,6 +170,7 @@
   margin: 0 0 4px;
 }
 .sc-title {
+  color: var(--sc-ink);
   font-size: clamp(24px, 3.2vw, 34px);
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -167,7 +190,7 @@
 .sc-btn {
   border-radius: 999px;
   padding: 10px 20px;
-  border: 1px solid var(--sc-line);
+  border: 1px solid var(--sc-field-line);
   background: transparent;
   font-weight: 600;
   font-size: 14px;
@@ -228,10 +251,55 @@
   gap: 4px;
   padding: 5px;
   border-radius: 999px;
-  background: var(--sc-panel);
-  border: 1px solid var(--sc-line);
-  box-shadow: var(--sc-shadow);
+  /* Above the grid panel, so the date picker inside it isn't covered */
+  z-index: 5;
+}
+
+/* Liquid glass, as .glass in app/globals.css, for panels on the page background */
+.sc-nav,
+.sc-panel {
   position: relative;
+  background: var(--sc-glass);
+  border: 0;
+  box-shadow: var(--sc-shadow);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+}
+/* 1px gradient rim highlight, cut out with a mask */
+.sc-nav::after,
+.sc-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--glass-rim, transparent);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .sc-nav,
+  .sc-panel {
+    background: var(--sc-panel);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sc-nav,
+  .sc-panel {
+    background: var(--sc-panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .sc-range {
   border: 0;
@@ -259,20 +327,19 @@
   font-size: 14px;
 }
 .sc-seg[aria-pressed="true"] {
-  background: var(--sc-text);
-  color: var(--sc-panel);
+  background: var(--sc-ink);
+  color: var(--sc-on-ink);
   font-weight: 600;
 }
 .sc-select {
   appearance: none;
   border-radius: 999px;
-  border: 1px solid var(--sc-line);
-  background: var(--sc-panel);
+  border: 1px solid var(--sc-field-line);
+  background-color: var(--sc-field-bg);
   color: var(--sc-text);
   padding: 10px 36px 10px 16px;
   font: inherit;
   font-size: 14px;
-  box-shadow: var(--sc-shadow);
   background-image:
     linear-gradient(45deg, transparent 50%, currentColor 50%),
     linear-gradient(135deg, currentColor 50%, transparent 50%);
@@ -281,6 +348,11 @@
     calc(100% - 13px) 52%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
+}
+/* Field backgrounds are see-through, so the open list gets a solid one */
+.sc select option {
+  background: var(--sc-panel);
+  color: var(--sc-text);
 }
 
 /* Category chips */
@@ -294,12 +366,12 @@
   border-radius: 999px;
   padding: 7px 14px;
   font-size: 13px;
-  border: 1px solid var(--sc-line);
-  background: var(--sc-panel);
+  border: 1px solid var(--sc-field-line);
+  background: var(--sc-glass);
 }
 .sc-chip[aria-pressed="true"] {
   font-weight: 600;
-  box-shadow: 0 0 0 2px var(--sc-text) inset;
+  box-shadow: 0 0 0 2px var(--sc-ink) inset;
 }
 .sc-chip[data-cat="COMPANY"] {
   background: var(--sc-company-bg);
@@ -420,10 +492,7 @@
 
 /* Panel + time grid */
 .sc-panel {
-  background: var(--sc-panel);
-  border: 1px solid var(--sc-line);
   border-radius: var(--sc-radius);
-  box-shadow: var(--sc-shadow);
   overflow: hidden;
 }
 .sc-grid-scroll {
@@ -435,22 +504,25 @@
   display: grid;
   min-width: 640px;
 }
-.sc-tg-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--sc-panel);
-}
+/* Frosted sticky header: commitments scroll underneath it, blurred */
+.sc-tg-sticky,
 .sc-tg-head {
   position: sticky;
   top: 0;
   z-index: 3;
-  background: var(--sc-panel);
+  background: color-mix(in srgb, var(--sc-panel) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+.sc-tg-head {
   display: grid;
   border-bottom: 1px solid var(--sc-line);
 }
 .sc-tg-sticky .sc-tg-head {
   position: static;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .sc-dayhead {
   padding: 12px 10px 10px;
@@ -624,12 +696,28 @@
   top: calc(100% + 8px);
   left: 0;
   z-index: 30;
-  background: var(--sc-panel);
-  border: 1px solid var(--sc-line);
   border-radius: 18px;
   padding: 14px;
-  box-shadow: var(--sc-shadow);
   width: 300px;
+}
+/* Near-solid pop-ups, as .popover-surface in app/globals.css */
+.sc-pop,
+.sc-dropdown,
+.sc-rem-picker {
+  background: color-mix(in srgb, var(--sc-panel) 94%, transparent);
+  border: 1px solid var(--sc-pop-line);
+  box-shadow: var(--sc-pop-shadow);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(32px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sc-pop,
+  .sc-dropdown,
+  .sc-rem-picker {
+    background: var(--sc-panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .sc-mini {
   display: grid;
@@ -656,8 +744,8 @@
   background: var(--sc-panel-2);
 }
 .sc-mini button[data-selected="true"] {
-  background: var(--sc-text);
-  color: var(--sc-panel);
+  background: var(--sc-ink);
+  color: var(--sc-on-ink);
   font-weight: 700;
 }
 .sc-mini button[data-today="true"] {
@@ -684,9 +772,9 @@
 .sc-dialog {
   background: var(--sc-panel);
   color: var(--sc-text);
-  border: 1px solid var(--sc-line);
+  border: 1px solid var(--sc-pop-line);
   border-radius: 22px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--sc-pop-shadow);
   width: min(560px, 100%);
   max-height: calc(100vh - 32px);
   overflow: auto;
@@ -762,8 +850,8 @@
 }
 .sc-input {
   border-radius: 12px;
-  border: 1px solid var(--sc-line);
-  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-field-line);
+  background: var(--sc-field-bg);
   color: var(--sc-text);
   padding: 10px 12px;
   font: inherit;
@@ -809,16 +897,16 @@
 }
 .sc-pill {
   border-radius: 999px;
-  border: 1px solid var(--sc-line);
+  border: 1px solid var(--sc-field-line);
   background: transparent;
   padding: 7px 14px;
   font-size: 13.5px;
 }
 .sc-pill[aria-pressed="true"],
 .sc-pill[aria-checked="true"] {
-  background: var(--sc-text);
-  color: var(--sc-panel);
-  border-color: var(--sc-text);
+  background: var(--sc-ink);
+  color: var(--sc-on-ink);
+  border-color: var(--sc-ink);
   font-weight: 600;
 }
 .sc-alert {
@@ -827,7 +915,7 @@
   margin-bottom: 14px;
   font-size: 14px;
   border: 1px solid var(--sc-red);
-  background: rgba(225, 29, 42, 0.08);
+  background: var(--danger-bg, rgba(225, 29, 42, 0.08));
 }
 .sc-alert ul {
   margin: 8px 0 0;
@@ -974,10 +1062,7 @@
   margin-top: 6px;
   width: min(100%, 320px);
   box-sizing: border-box;
-  border: 1px solid var(--sc-line);
   border-radius: 12px;
-  background: var(--sc-panel);
-  box-shadow: var(--sc-shadow);
   padding: 4px;
 }
 .sc-rem-menu {
@@ -1068,10 +1153,7 @@
   top: calc(100% + 8px);
   z-index: 40;
   width: min(380px, calc(100vw - 24px));
-  background: var(--sc-panel);
-  border: 1px solid var(--sc-line);
   border-radius: 18px;
-  box-shadow: var(--sc-shadow);
   padding: 10px;
 }
 .sc-notes {
@@ -1121,12 +1203,12 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
-  background: var(--sc-text);
-  color: var(--sc-panel);
+  background: var(--sc-ink);
+  color: var(--sc-on-ink);
   border-radius: 999px;
   padding: 10px 18px;
   font-size: 14px;
-  box-shadow: var(--sc-shadow);
+  box-shadow: var(--sc-pop-shadow);
 }
 
 @media (max-width: 760px) {

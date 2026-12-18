@@ -43,7 +43,7 @@ export function EventButton({
   return (
     <button
       type="button"
-      className={`sc-ev${compact ? "sc-compact" : ""}`}
+      className={compact ? "sc-ev sc-compact" : "sc-ev"}
       data-cat={cat}
       data-status={item.myStatus}
       style={style}
