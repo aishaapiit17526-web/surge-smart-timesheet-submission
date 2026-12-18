@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import {
   checkNewEntry,
   dateParts,
@@ -15,6 +15,7 @@ import {
   type NewEntryInput,
   type TimesheetWeek,
 } from "@/lib/timesheet/week";
+import { addTimeEntry, submitTimesheet } from "./actions";
 import { AddTimePanel, ReadOnlyPanel } from "./add-time-panel";
 import { WeekCalendar } from "./week-calendar";
 import { WeekSummary } from "./week-summary";
@@ -22,19 +23,20 @@ import { WeekSummary } from "./week-summary";
 /**
  * Everything inside one opened week: the hours box, the calendar and the
  * form (or the Read only card). Each week keeps its own half-filled form,
- * so closing and reopening a week doesn't lose what you typed.
+ * so closing and reopening a week doesn't lose what you typed. Saving goes
+ * through the Server Actions; the page then reloads this week from the server.
  */
 export function WeekView({
   week,
   today,
   now,
-  onUpdate,
+  hasApprover,
 }: {
   week: TimesheetWeek;
   today: string;
   now: string;
-  /** Changes this week in the list of weeks */
-  onUpdate: (change: (week: TimesheetWeek) => TimesheetWeek) => void;
+  /** False for Department Heads and HR: nobody approves their timesheets */
+  hasApprover: boolean;
 }) {
   const days = weekDates(week.weekStart);
   const editable = isWeekEditable(week.status);
@@ -49,10 +51,10 @@ export function WeekView({
     note: "",
     source: "MANUAL",
   });
-  // The meeting the form was filled from, removed once it's added
-  const [fromMeetingId, setFromMeetingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  // True while a Server Action is saving, so buttons can't be clicked twice
+  const [saving, startSaving] = useTransition();
 
   function changeDraft(next: NewEntryInput) {
     setDraft(next);
@@ -70,7 +72,6 @@ export function WeekView({
       end: slot.end,
       source: "MANUAL",
     });
-    setFromMeetingId(null);
   }
 
   function pickMeeting(meeting: CalendarMeeting) {
@@ -85,44 +86,48 @@ export function WeekView({
       // Teams meetings are in the Outlook calendar too
       source: "OUTLOOK",
     });
-    setFromMeetingId(meeting.id);
   }
 
   function addEntry() {
+    // The date picker can be typed into, so make sure the day is in this week
+    if (!days.includes(draft.date)) {
+      setError("Pick a day from Monday to Friday of this week.");
+      return;
+    }
+    // Check in the browser first for a quick answer; the server checks again
     const problem = checkNewEntry(draft, today);
     if (problem) {
       setError(problem);
       return;
     }
 
-    onUpdate((w) => ({
-      ...w,
-      entries: [...w.entries, { id: crypto.randomUUID(), ...draft }],
-      meetings: w.meetings.filter((meeting) => meeting.id !== fromMeetingId),
-    }));
-    setMessage(`Added ${draft.start}–${draft.end} to your time report.`);
-    setDraft({
-      ...draft,
-      start: "",
-      end: "",
-      title: "",
-      note: "",
-      source: "MANUAL",
+    startSaving(async () => {
+      const result = await addTimeEntry(draft);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setMessage(`Added ${draft.start}–${draft.end} to your time report.`);
+      setDraft({
+        ...draft,
+        start: "",
+        end: "",
+        title: "",
+        note: "",
+        source: "MANUAL",
+      });
     });
-    setFromMeetingId(null);
   }
 
   function submitWeek() {
-    const { weekday, day, month } = dateParts(today);
-    onUpdate((w) => ({
-      ...w,
-      status: "SUBMITTED",
-      statusLabel: "Submitted · waiting for approval",
-      submittedNote: `Submitted ${weekday} ${day} ${month}`,
-    }));
-    setMessage(
-      "Submitted for approval. This week is now read only. (Sample only, not saved yet.)",
-    );
+    startSaving(async () => {
+      const result = await submitTimesheet(week.weekStart);
+      setMessage(
+        result.ok
+          ? `${hasApprover ? "Submitted for approval" : "Submitted"}. This week is now read only.`
+          : result.error,
+      );
+    });
   }
 
   return (
@@ -141,12 +146,25 @@ export function WeekView({
           <button
             type="button"
             onClick={submitWeek}
-            className="focus-ring bg-brand-strong h-11 rounded-full px-5 text-sm font-semibold text-white"
+            disabled={saving}
+            className="focus-ring bg-brand-strong h-11 rounded-full px-5 text-sm font-semibold text-white disabled:opacity-60"
           >
-            Submit for approval
+            {saving
+              ? "Saving…"
+              : hasApprover
+                ? "Submit for approval"
+                : "Submit timesheet"}
           </button>
         )}
       </div>
+
+      {/* A week sent back by the approver: show why, so it can be fixed */}
+      {week.status === "REJECTED" && week.decisionNote && (
+        <p className="glass border-brand text-body m-0 rounded-[16px] border-l-4 px-5 py-3 text-sm">
+          <b className="text-ink font-semibold">Sent back:</b>{" "}
+          {week.decisionNote}
+        </p>
+      )}
 
       <WeekSummary
         total={reportedHours(week.entries)}
@@ -172,6 +190,7 @@ export function WeekView({
             entries={week.entries}
             draft={draft}
             error={error}
+            saving={saving}
             onChange={changeDraft}
             onAdd={addEntry}
           />

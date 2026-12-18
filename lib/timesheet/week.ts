@@ -7,6 +7,9 @@
  * same day for everyone.
  */
 
+/** Everyone at Surge works in Sri Lanka time */
+export const TIME_ZONE = "Asia/Colombo";
+
 /** First and last hour shown on the calendar */
 export const DAY_START_HOUR = 9;
 export const DAY_END_HOUR = 17;
@@ -129,6 +132,58 @@ export function weekRangeLabel(weekStart: string): string {
     : `${first.day} ${first.month}–${last.day} ${last.month}`;
 }
 
+/** True for a real "YYYY-MM-DD" date. Used to check input from the browser. */
+export function isValidDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  // "2026-02-31" has the right shape but isn't a real day
+  return parseDate(value).toISOString().slice(0, 10) === value;
+}
+
+/** True for a "HH:MM" 24-hour time, e.g. "09:30" */
+export function isValidTime(value: unknown): value is string {
+  return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+/** The Monday of the week a date is in: "2026-12-17" (Thu) -> "2026-12-14" */
+export function mondayOf(date: string): string {
+  const weekday = parseDate(date).getUTCDay(); // 0 = Sunday
+  return addDays(date, weekday === 0 ? -6 : 1 - weekday);
+}
+
+/** "2026-12-11" -> "Fri 11 Dec" */
+export function shortDate(date: string): string {
+  const { weekday, day, month } = dateParts(date);
+  return `${weekday} ${day} ${month}`;
+}
+
+/**
+ * Today's date and the time now in a time zone, as our "YYYY-MM-DD" and
+ * "HH:MM" strings. The server runs in UTC, so we can't just use new Date().
+ */
+export function localDateTime(
+  timeZone: string,
+  at: Date,
+): { today: string; now: string } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+
+  return {
+    today: `${part("year")}-${part("month")}-${part("day")}`,
+    now: `${part("hour")}:${part("minute")}`,
+  };
+}
+
 /** "09:30" -> 570 (minutes after midnight) */
 export function toMinutes(time: string): number {
   const [hours, minutes] = time.split(":").map(Number);
@@ -223,6 +278,73 @@ export function canLogTime(date: string, today: string): boolean {
  */
 export function isWeekEditable(status: TimesheetStatus): boolean {
   return status === "DRAFT" || status === "REJECTED";
+}
+
+/**
+ * Whether someone's timesheets are approved by anyone. The head of their
+ * department approves them, so Department Heads (who would approve their
+ * own) and people in a department with no head have nobody: they still
+ * submit, but their weeks stay SUBMITTED.
+ */
+export function hasTimesheetApprover(
+  employeeId: string,
+  departmentHeadId: string | null,
+): boolean {
+  return departmentHeadId !== null && departmentHeadId !== employeeId;
+}
+
+/**
+ * The words shown for a week's status, worked out from what is saved in the
+ * database. Dates are "YYYY-MM-DD" in Sri Lanka time, or null.
+ */
+export function weekStatusText(week: {
+  status: TimesheetStatus;
+  isCurrentWeek: boolean;
+  /** False for Department Heads and HR: nobody approves their weeks */
+  hasApprover: boolean;
+  submittedOn: string | null;
+  decidedBy: string | null;
+  decidedOn: string | null;
+  comment: string | null;
+}): { statusLabel: string; submittedNote: string; decisionNote: string } {
+  const submittedNote = week.submittedOn
+    ? `Submitted ${shortDate(week.submittedOn)}`
+    : "Not submitted yet";
+  const by = week.decidedBy ? ` · ${week.decidedBy}` : "";
+  const comment = week.comment ?? "";
+
+  switch (week.status) {
+    case "DRAFT":
+      return {
+        statusLabel: week.isCurrentWeek ? "Draft" : "Not submitted",
+        submittedNote,
+        decisionNote: "",
+      };
+    case "SUBMITTED":
+      return {
+        statusLabel: week.hasApprover
+          ? "Submitted · waiting for approval"
+          : "Submitted",
+        submittedNote,
+        decisionNote: "",
+      };
+    case "APPROVED": {
+      const approvedOn = week.decidedOn
+        ? `Approved on ${shortDate(week.decidedOn)}.`
+        : "Approved.";
+      return {
+        statusLabel: `Approved${by}`,
+        submittedNote,
+        decisionNote: comment ? `${approvedOn} ${comment}` : approvedOn,
+      };
+    }
+    case "REJECTED":
+      return {
+        statusLabel: `Sent back${by}`,
+        submittedNote,
+        decisionNote: comment,
+      };
+  }
 }
 
 /** The latest day of a week that can take time: today, or Friday for a past week */

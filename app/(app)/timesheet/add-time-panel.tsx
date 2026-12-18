@@ -21,6 +21,8 @@ interface AddTimePanelProps {
   entries: TimeEntry[];
   draft: NewEntryInput;
   error: string | null;
+  /** True while the entry is being saved */
+  saving: boolean;
   onChange: (draft: NewEntryInput) => void;
   onAdd: () => void;
 }
@@ -40,6 +42,7 @@ export function AddTimePanel({
   entries,
   draft,
   error,
+  saving,
   onChange,
   onAdd,
 }: AddTimePanelProps) {
@@ -47,6 +50,10 @@ export function AddTimePanel({
   const errorId = `${id}-error`;
   // Only today and earlier days of this week can take time
   const dateOptions = days.filter((date) => canLogTime(date, today));
+  // The date picker only allows Monday of this week up to today (or Friday
+  // for a past week)
+  const firstDay = days[0];
+  const lastDay = dateOptions[dateOptions.length - 1] ?? firstDay;
   const duration =
     draft.start && draft.end ? durationHours(draft.start, draft.end) : 0;
   // The day's hours if this entry is added (overlaps count once, and the
@@ -94,19 +101,17 @@ export function AddTimePanel({
           <label htmlFor={`${id}-date`} className={LABEL_CLASS}>
             Date
           </label>
-          <select
+          <input
             id={`${id}-date`}
+            type="date"
+            min={firstDay}
+            max={lastDay}
             value={draft.date}
             onChange={(event) => set("date", event.target.value)}
             className={FIELD_CLASS}
-          >
-            {dateOptions.map((date) => (
-              <option key={date} value={date}>
-                {formatLongDate(date)}
-              </option>
-            ))}
-          </select>
+          />
           <span className="text-sub text-[11px]">
+            {draft.date ? `${formatLongDate(draft.date)} · ` : ""}
             Today or an earlier day in this week
           </span>
         </div>
@@ -189,9 +194,16 @@ export function AddTimePanel({
 
         <button
           type="submit"
-          className="focus-ring bg-brand-strong mt-1 inline-flex h-11 items-center justify-center gap-2 rounded-full text-sm font-semibold text-white"
+          disabled={saving}
+          className="focus-ring bg-brand-strong mt-1 inline-flex h-11 items-center justify-center gap-2 rounded-full text-sm font-semibold text-white disabled:opacity-60"
         >
-          <span aria-hidden="true">+</span> Add to time report
+          {saving ? (
+            "Saving…"
+          ) : (
+            <>
+              <span aria-hidden="true">+</span> Add to time report
+            </>
+          )}
         </button>
 
         {draft.date && (

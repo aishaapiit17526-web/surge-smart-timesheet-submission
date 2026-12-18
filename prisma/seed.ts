@@ -1,6 +1,18 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, SystemRole } from "../generated/prisma/client";
+import {
+  BREAK_END,
+  BREAK_START,
+  TIME_ZONE,
+  addDays,
+  durationHours,
+  fromMinutes,
+  localDateTime,
+  mondayOf,
+  toMinutes,
+  weekDates,
+} from "../lib/timesheet/week";
 
 // ---------------------------------------------------------------------------
 // LOGIN EMAILS
@@ -77,6 +89,31 @@ const EMPLOYEES: {
     systemRole: SystemRole.DEPARTMENT_HEAD,
     email: "nadeesha.fernando@example.com",
   },
+  // Everyday employees, so My timesheet and the approval screens have data
+  {
+    employeeNo: "SG-006",
+    fullName: "Sahan Jayasuriya",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "sahan.jayasuriya@example.com",
+  },
+  {
+    employeeNo: "SG-007",
+    fullName: "Ishara Gunawardena",
+    jobTitle: "UI/UX Designer",
+    department: "Design",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "ishara.gunawardena@example.com",
+  },
+  {
+    employeeNo: "SG-008",
+    fullName: "Kavindu Rathnayake",
+    jobTitle: "QA Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "kavindu.rathnayake@example.com",
+  },
 ];
 
 // Department -> employeeNo of its head. Human Resources and IT Operations have no head.
@@ -110,6 +147,475 @@ const PROJECTS: {
     jiraProjectKey: "FIT",
   },
 ];
+
+// ---------------------------------------------------------------------------
+// PROJECT ASSIGNMENTS: who works on which project, and their role in it.
+// Assigned by the Head of Technology (F3); the role is set by the PM (F4).
+// ---------------------------------------------------------------------------
+const ASSIGNMENTS: {
+  projectCode: string;
+  employeeNo: string;
+  projectRole: string;
+}[] = [
+  { projectCode: "EDU", employeeNo: "SG-006", projectRole: "Developer" },
+  { projectCode: "FIT", employeeNo: "SG-006", projectRole: "Developer" },
+  { projectCode: "EDU", employeeNo: "SG-007", projectRole: "UI/UX Designer" },
+  { projectCode: "FIT", employeeNo: "SG-007", projectRole: "UI/UX Designer" },
+  { projectCode: "EDU", employeeNo: "SG-008", projectRole: "QA Engineer" },
+  { projectCode: "FIT", employeeNo: "SG-008", projectRole: "QA Engineer" },
+];
+const ASSIGNED_BY = "SG-002"; // Ruwan Perera, Head of Technology
+
+// ---------------------------------------------------------------------------
+// SAMPLE TIMESHEETS, counted back from the current week (weeksAgo 0 = this
+// week), so the demo always looks current. Hours are per day, Mon to Fri.
+// Each day starts at 09:00, rows follow one after another and skip the
+// 12:30-13:30 break, so a full day is 7 h logged + 1 h paid break = 8 h.
+// Each person's weeks are approved by the head of their department.
+// Department Heads and HR submit their timesheets too, but nobody approves
+// them, so their past weeks stay SUBMITTED.
+// Time from Outlook or Jira always has a note (the app requires one).
+// ---------------------------------------------------------------------------
+type SampleRow = {
+  title: string;
+  hours: number[];
+  note?: string;
+  source?: "MANUAL" | "JIRA" | "OUTLOOK";
+};
+type SampleWeek = {
+  weeksAgo: number;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  /** The approver's note: why it was sent back, or a remark on approval */
+  comment?: string;
+  plan: SampleRow[];
+  /** Extra entries at a set time, e.g. one that overlaps another */
+  extras?: (Omit<SampleRow, "hours"> & {
+    day: number;
+    start: string;
+    end: string;
+  })[];
+};
+
+const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
+  // Sahan Jayasuriya, Software Engineer
+  "SG-006": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        { title: "EduTrack login page", hours: [3.5, 3.5, 3.5, 3.5, 3.5] },
+        {
+          title: "EDU-12 Password reset",
+          hours: [3.5, 3.5, 0, 2, 0],
+          note: "Reset link, expiry check and unit tests",
+          source: "JIRA",
+        },
+      ],
+      extras: [
+        {
+          // Overlaps the login page work on Wednesday morning
+          day: 2,
+          start: "10:00",
+          end: "11:00",
+          title: "FitPulse code review",
+          note: "Reviewed the payments PR while tests ran",
+        },
+      ],
+    },
+    {
+      // Never submitted, so it can still be edited and triggers the reminder
+      weeksAgo: 1,
+      status: "DRAFT",
+      plan: [
+        { title: "EduTrack course list UI", hours: [5, 4, 5, 4, 0] },
+        { title: "FitPulse profile API", hours: [2, 3, 2, 3, 0] },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      status: "APPROVED",
+      comment: "Wed half day, medical appointment.",
+      plan: [
+        { title: "EduTrack quiz page", hours: [5, 5, 3.5, 5, 5] },
+        { title: "FitPulse payments API", hours: [2, 2, 0, 2, 2] },
+      ],
+    },
+    {
+      weeksAgo: 3,
+      status: "APPROVED",
+      plan: [
+        { title: "EduTrack login redirect", hours: [7, 5, 7, 4, 5] },
+        {
+          title: "FitPulse sprint demo",
+          hours: [0, 2, 0, 3, 2],
+          note: "Demo of the profile screens to the client",
+          source: "OUTLOOK",
+        },
+      ],
+    },
+    {
+      weeksAgo: 4,
+      status: "APPROVED",
+      plan: [{ title: "EduTrack project set-up", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+
+  // Kavindu Rathnayake, QA Engineer
+  "SG-008": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        { title: "EduTrack regression tests", hours: [4, 4, 4, 4, 4] },
+        {
+          title: "FIT-31 Booking bug",
+          hours: [3, 3, 3, 3, 3],
+          note: "Reproduced the double booking and wrote steps for the devs",
+          source: "JIRA",
+        },
+      ],
+    },
+    {
+      // Waiting for Ruwan to approve
+      weeksAgo: 1,
+      status: "SUBMITTED",
+      plan: [
+        { title: "EduTrack test cases", hours: [7, 4, 7, 4, 7] },
+        { title: "FitPulse smoke tests", hours: [0, 3, 0, 3, 0] },
+      ],
+    },
+    {
+      // Sent back: can be fixed and submitted again
+      weeksAgo: 2,
+      status: "REJECTED",
+      comment: "Please split Wednesday's testing between EduTrack and FitPulse.",
+      plan: [{ title: "Testing", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 3,
+      status: "APPROVED",
+      plan: [
+        { title: "EduTrack test plan", hours: [7, 7, 5, 7, 7] },
+        {
+          title: "QA sync",
+          hours: [0, 0, 2, 0, 0],
+          note: "Agreed test coverage targets with both PMs",
+          source: "OUTLOOK",
+        },
+      ],
+    },
+    {
+      weeksAgo: 4,
+      status: "APPROVED",
+      plan: [{ title: "Test environment set-up", hours: [7, 7, 7, 7, 3.5] }],
+    },
+  ],
+
+  // Ishara Gunawardena, UI/UX Designer (approved by the Head of Design)
+  "SG-007": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        { title: "FitPulse onboarding screens", hours: [5, 5, 7, 5, 5] },
+        {
+          title: "Design review",
+          hours: [2, 2, 0, 2, 0],
+          note: "Walked Tharushi through the onboarding flow",
+          source: "OUTLOOK",
+        },
+      ],
+    },
+    {
+      // Waiting for Nadeesha to approve
+      weeksAgo: 1,
+      status: "SUBMITTED",
+      plan: [{ title: "EduTrack dashboard mock-ups", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 2,
+      status: "APPROVED",
+      plan: [
+        { title: "FitPulse style guide", hours: [7, 7, 4, 7, 7] },
+        { title: "Usability test notes", hours: [0, 0, 3, 0, 0] },
+      ],
+    },
+    {
+      weeksAgo: 3,
+      status: "APPROVED",
+      comment: "Good detail in the notes, thanks.",
+      plan: [
+        {
+          title: "EduTrack user interviews",
+          hours: [4, 4, 4, 0, 0],
+          note: "Five teachers, notes in the shared drive",
+        },
+        { title: "EduTrack wireframes", hours: [3, 3, 3, 7, 7] },
+      ],
+    },
+    {
+      weeksAgo: 4,
+      status: "APPROVED",
+      plan: [{ title: "Design system audit", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+
+  // Tharushi Silva, Project Manager (EduTrack)
+  "SG-003": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        {
+          title: "Sprint 4 planning",
+          hours: [2, 0, 0, 0, 0],
+          note: "Planned sprint 4 with the EduTrack team",
+          source: "OUTLOOK",
+        },
+        { title: "EduTrack backlog grooming", hours: [5, 7, 7, 7, 7] },
+      ],
+    },
+    {
+      // Waiting for Ruwan to approve
+      weeksAgo: 1,
+      status: "SUBMITTED",
+      plan: [
+        { title: "EduTrack client update", hours: [2, 0, 0, 0, 2] },
+        { title: "EduTrack sprint 3 tracking", hours: [5, 7, 7, 7, 5] },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      status: "APPROVED",
+      plan: [{ title: "EduTrack release plan", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 3,
+      status: "APPROVED",
+      plan: [{ title: "EduTrack risk review", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 4,
+      status: "APPROVED",
+      plan: [{ title: "EduTrack kick-off", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+
+  // Dinuka Abeysekara, Project Manager (FitPulse)
+  "SG-004": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [{ title: "FitPulse sprint tracking", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 1,
+      status: "APPROVED",
+      plan: [
+        { title: "FitPulse roadmap", hours: [7, 5, 7, 7, 7] },
+        {
+          title: "Client call",
+          hours: [0, 2, 0, 0, 0],
+          note: "Agreed the payments go-live date with PulseFit",
+          source: "OUTLOOK",
+        },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      status: "APPROVED",
+      plan: [{ title: "FitPulse budget review", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 3,
+      status: "APPROVED",
+      plan: [{ title: "FitPulse sprint 2 review", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 4,
+      status: "APPROVED",
+            plan: [{ title: "FitPulse hiring", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+
+  // Ruwan Perera, Head of Technology (submits, nobody approves)
+  "SG-002": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        { title: "Technology team 1:1s", hours: [3, 3, 3, 3, 3] },
+        { title: "Timesheet approvals", hours: [1, 1, 1, 1, 1] },
+        { title: "Hiring interviews", hours: [3, 3, 3, 3, 3] },
+      ],
+    },
+    {
+      weeksAgo: 1,
+      status: "SUBMITTED",
+      plan: [
+        {
+          title: "Leadership meeting",
+          hours: [2, 0, 0, 0, 0],
+          note: "Q1 hiring plan and budget",
+          source: "OUTLOOK",
+        },
+        { title: "Architecture review", hours: [5, 7, 7, 7, 7] },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      status: "SUBMITTED",
+      plan: [{ title: "Project assignments", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 3,
+      status: "SUBMITTED",
+      plan: [{ title: "Technology roadmap", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 4,
+      status: "SUBMITTED",
+      plan: [{ title: "Vendor reviews", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+
+  // Nadeesha Fernando, Head of Design (submits, nobody approves)
+  "SG-005": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        { title: "Design critiques", hours: [4, 4, 4, 4, 4] },
+        { title: "Design system governance", hours: [3, 3, 3, 3, 3] },
+      ],
+    },
+    {
+      weeksAgo: 1,
+      status: "SUBMITTED",
+      plan: [
+        { title: "FitPulse brand refresh", hours: [7, 5, 7, 7, 7] },
+        {
+          title: "Client presentation",
+          hours: [0, 2, 0, 0, 0],
+          note: "Presented the new FitPulse look to PulseFit",
+          source: "OUTLOOK",
+        },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      status: "SUBMITTED",
+      plan: [{ title: "Design team planning", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 3,
+      status: "SUBMITTED",
+      plan: [{ title: "EduTrack design review", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 4,
+      status: "SUBMITTED",
+      plan: [{ title: "Design hiring", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+
+  // Dilini Wickramasinghe, HR Executive (submits, nobody approves)
+  "SG-001": [
+    {
+      weeksAgo: 0,
+      status: "DRAFT",
+      plan: [
+        { title: "New employee profiles", hours: [4, 4, 4, 4, 4] },
+        { title: "Leave records", hours: [3, 3, 3, 3, 3] },
+      ],
+    },
+    {
+      weeksAgo: 1,
+      status: "SUBMITTED",
+      plan: [
+        { title: "Onboarding Ishara and Kavindu", hours: [5, 7, 7, 7, 7] },
+        {
+          title: "HR policy briefing",
+          hours: [2, 0, 0, 0, 0],
+          note: "Explained the timesheet and leave policy to new joiners",
+          source: "OUTLOOK",
+        },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      status: "SUBMITTED",
+      plan: [{ title: "Payroll preparation", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 3,
+      status: "SUBMITTED",
+      plan: [{ title: "Recruitment drive", hours: [7, 7, 7, 7, 7] }],
+    },
+    {
+      weeksAgo: 4,
+      status: "SUBMITTED",
+      plan: [{ title: "Year-end appraisals", hours: [7, 7, 7, 7, 7] }],
+    },
+  ],
+};
+
+/** Turns a sample week into entries with start and end times */
+function planEntries(weekStart: string, week: SampleWeek, today: string) {
+  const breakStart = toMinutes(BREAK_START);
+  const breakEnd = toMinutes(BREAK_END);
+  const entries: {
+    date: string;
+    start: string;
+    end: string;
+    title: string;
+    note: string;
+    source: "MANUAL" | "JIRA" | "OUTLOOK";
+  }[] = [];
+
+  weekDates(weekStart).forEach((date, day) => {
+    // This week: only days that have already finished
+    if (date >= today) return;
+    let start = 9 * 60;
+    for (const row of week.plan) {
+      let minutesLeft = Math.round((row.hours[day] ?? 0) * 60);
+      while (minutesLeft > 0) {
+        if (start >= breakStart && start < breakEnd) start = breakEnd;
+        const end =
+          start < breakStart
+            ? Math.min(start + minutesLeft, breakStart)
+            : start + minutesLeft;
+        entries.push({
+          date,
+          start: fromMinutes(start),
+          end: fromMinutes(end),
+          title: row.title,
+          note: row.note ?? "",
+          source: row.source ?? "MANUAL",
+        });
+        minutesLeft -= end - start;
+        start = end;
+      }
+    }
+    for (const extra of week.extras ?? []) {
+      if (extra.day !== day) continue;
+      entries.push({
+        date,
+        start: extra.start,
+        end: extra.end,
+        title: extra.title,
+        note: extra.note ?? "",
+        source: extra.source ?? "MANUAL",
+      });
+    }
+  });
+  return entries;
+}
+
+/** "2026-12-14" -> the Date Prisma expects for a @db.Date column */
+function toDbDate(date: string) {
+  return new Date(`${date}T00:00:00Z`);
+}
 
 async function main() {
   // 1. Departments (unique by name)
@@ -166,8 +672,97 @@ async function main() {
     });
   }
 
+  // 5. Project assignments (unique by project + employee). An existing
+  //    assignment is left as it is, so changes made in the app are kept.
+  const projectIds: Record<string, string> = {};
+  for (const project of await prisma.project.findMany()) {
+    projectIds[project.code] = project.id;
+  }
+  for (const assignment of ASSIGNMENTS) {
+    await prisma.projectAssignment.upsert({
+      where: {
+        projectId_employeeId: {
+          projectId: projectIds[assignment.projectCode],
+          employeeId: employeeIds[assignment.employeeNo],
+        },
+      },
+      update: {},
+      create: {
+        projectId: projectIds[assignment.projectCode],
+        employeeId: employeeIds[assignment.employeeNo],
+        assignedById: employeeIds[ASSIGNED_BY],
+        projectRole: assignment.projectRole,
+        roleSetAt: new Date(),
+      },
+    });
+  }
+
+  // 6. Sample timesheets (unique by employee + week). A week that already
+  //    exists is left as it is, and entries are only added to an empty
+  //    week, so time added in the app is never touched.
+  const { today } = localDateTime(TIME_ZONE, new Date());
+  const thisMonday = mondayOf(today);
+  let timesheetCount = 0;
+  for (const [employeeNo, weeks] of Object.entries(SAMPLE_TIMESHEETS)) {
+        const employee = EMPLOYEES.find((e) => e.employeeNo === employeeNo)!;
+    // Approved (or sent back) by the head of their department. Heads and HR
+    // have nobody above them, so their weeks are never approved.
+    const approverNo = DEPARTMENT_HEADS[employee.department];
+    const hasApprover = approverNo !== undefined && approverNo !== employeeNo;
+
+    for (const week of weeks) {
+      const weekStart = addDays(thisMonday, -7 * week.weeksAgo);
+      const friday = addDays(weekStart, 4);
+      const submitted = week.status !== "DRAFT";
+      const decided = week.status === "APPROVED" || week.status === "REJECTED";
+      if (decided && !hasApprover) {
+        throw new Error(`${employeeNo} has nobody to approve their timesheet`);
+      }
+      const timesheet = await prisma.timesheet.upsert({
+        where: {
+          employeeId_weekStart: {
+            employeeId: employeeIds[employeeNo],
+            weekStart: toDbDate(weekStart),
+          },
+        },
+        update: {},
+        create: {
+          employeeId: employeeIds[employeeNo],
+          weekStart: toDbDate(weekStart),
+          status: week.status,
+          // Friday 17:30 and the next Monday 10:00, Sri Lanka time (UTC+5:30)
+          submittedAt: submitted ? new Date(`${friday}T12:00:00Z`) : null,
+          decidedById: decided ? employeeIds[approverNo!] : null,
+          decidedAt: decided
+            ? new Date(`${addDays(friday, 3)}T04:30:00Z`)
+            : null,
+          comment: week.comment ?? null,
+        },
+      });
+      timesheetCount++;
+
+      const existing = await prisma.timesheetEntry.count({
+        where: { timesheetId: timesheet.id },
+      });
+      if (existing === 0) {
+        await prisma.timesheetEntry.createMany({
+          data: planEntries(weekStart, week, today).map((entry) => ({
+            timesheetId: timesheet.id,
+            date: toDbDate(entry.date),
+            startTime: entry.start,
+            endTime: entry.end,
+            hours: durationHours(entry.start, entry.end),
+            title: entry.title,
+            description: entry.note,
+            source: entry.source,
+          })),
+        });
+      }
+    }
+  }
+
   console.log(
-    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects.`,
+    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${ASSIGNMENTS.length} project assignments, ${timesheetCount} sample timesheets.`,
   );
 }
 

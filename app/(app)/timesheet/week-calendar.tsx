@@ -230,7 +230,13 @@ function DayColumn({
     durationHours(draft.start, draft.end) > 0
       ? blockPosition(draft.start, draft.end, PX_PER_HOUR)
       : null;
-  const nowTop = ((toMinutes(now) - DAY_START_HOUR * 60) / 60) * PX_PER_HOUR;
+  const nowMinutes = toMinutes(now);
+  const nowTop = ((nowMinutes - DAY_START_HOUR * 60) / 60) * PX_PER_HOUR;
+  // Only draw the "now" line while it's inside the working day
+  const showNow =
+    isToday &&
+    nowMinutes >= DAY_START_HOUR * 60 &&
+    nowMinutes <= DAY_END_HOUR * 60;
   const breakBlock = blockPosition(BREAK_START, BREAK_END, PX_PER_HOUR);
   // Which lane each entry sits in when entries overlap
   const lanes = layoutLanes(entries);
@@ -381,7 +387,7 @@ function DayColumn({
       )}
 
       {/* Red "now" line on today's column */}
-      {isToday && (
+      {showNow && (
         <div
           aria-hidden="true"
           className="bg-brand absolute inset-x-0 z-30 h-0.5"

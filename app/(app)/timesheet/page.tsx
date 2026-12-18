@@ -1,23 +1,34 @@
 import type { Metadata } from "next";
-import {
-  SAMPLE_CURRENT_WEEK,
-  SAMPLE_NOW,
-  SAMPLE_TODAY,
-  SAMPLE_WEEKS,
-} from "@/lib/timesheet/sample-data";
+import { requireEmployee } from "@/lib/permissions";
+import { loadTimesheetWeeks } from "@/lib/timesheet/load";
+import { TIME_ZONE, localDateTime, mondayOf } from "@/lib/timesheet/week";
 import { TimesheetScreen } from "./timesheet-screen";
 
 export const metadata: Metadata = { title: "My timesheet" };
 
-// Sample data for now. When the database is connected, this page will load
-// the signed-in employee's weeks instead and pass them in the same shape.
-export default function TimesheetPage() {
+// Shows the signed-in person's own timesheets, so there is nothing to
+// prerender. Navigations into it wait for the server.
+export const instant = false;
+
+export default async function TimesheetPage() {
+  // No session -> /sign-in (the layout checks this too)
+  const employee = await requireEmployee();
+
+  // "Today" and "now" in Sri Lanka, not the server's UTC clock
+  const { today, now } = localDateTime(TIME_ZONE, new Date());
+  const currentWeekStart = mondayOf(today);
+  const { weeks, hasApprover } = await loadTimesheetWeeks(
+    employee.id,
+    currentWeekStart,
+  );
+
   return (
     <TimesheetScreen
-      currentWeekStart={SAMPLE_CURRENT_WEEK}
-      today={SAMPLE_TODAY}
-      now={SAMPLE_NOW}
-      initialWeeks={SAMPLE_WEEKS}
+      currentWeekStart={currentWeekStart}
+      today={today}
+      now={now}
+      weeks={weeks}
+      hasApprover={hasApprover}
     />
   );
 }

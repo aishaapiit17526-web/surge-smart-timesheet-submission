@@ -249,9 +249,12 @@ model TimesheetEntry {
   timesheet    Timesheet   @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
   projectId    String?
   project      Project?    @relation(fields: [projectId], references: [id])
-  date         DateTime    @db.Date
+    date         DateTime    @db.Date
+  startTime    String?     @db.VarChar(5) // "09:00" (24-hour), shown on the calendar
+  endTime      String?     @db.VarChar(5) // "12:30"
   hours        Decimal?    @db.Decimal(4, 2)
-  description  String
+  title        String      @default("") // what the time was for, e.g. "EduTrack login page"
+  description  String // the note: optional for MANUAL entries (""), required for the others
   source       EntrySource @default(MANUAL)
   sourceRef    String?
   editedByUser Boolean     @default(false)

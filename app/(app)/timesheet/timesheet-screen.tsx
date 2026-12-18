@@ -14,23 +14,25 @@ interface TimesheetScreenProps {
   currentWeekStart: string;
   today: string;
   now: string;
-  /** This week and older weeks, newest first */
-  initialWeeks: TimesheetWeek[];
+  /** This week and older weeks, newest first, loaded from the database */
+  weeks: TimesheetWeek[];
+  /** False for Department Heads and HR: nobody approves their timesheets */
+  hasApprover: boolean;
 }
 
 /**
  * My timesheet. Every week is a dropdown: this week starts open, past weeks
  * start closed. Any of them can be opened or closed, so you can hide this
- * week while you fix an older one. For now everything stays in the browser
- * (sample data).
+ * week while you fix an older one. Adding time and submitting are saved by
+ * the Server Actions in actions.ts, which then reload `weeks` from the server.
  */
 export function TimesheetScreen({
   currentWeekStart,
   today,
   now,
-  initialWeeks,
+  weeks,
+  hasApprover,
 }: TimesheetScreenProps) {
-  const [weeks, setWeeks] = useState(initialWeeks);
   // weekStart of every open week
   const [openWeeks, setOpenWeeks] = useState<string[]>([currentWeekStart]);
 
@@ -61,24 +63,9 @@ export function TimesheetScreen({
     );
   }
 
-  /** Changes one week and leaves the others alone */
-  function updateWeek(
-    weekStart: string,
-    change: (week: TimesheetWeek) => TimesheetWeek,
-  ) {
-    setWeeks((all) =>
-      all.map((week) => (week.weekStart === weekStart ? change(week) : week)),
-    );
-  }
-
   function renderWeek(week: TimesheetWeek) {
     return (
-      <WeekView
-        week={week}
-        today={today}
-        now={now}
-        onUpdate={(change) => updateWeek(week.weekStart, change)}
-      />
+      <WeekView week={week} today={today} now={now} hasApprover={hasApprover} />
     );
   }
 

@@ -8,11 +8,16 @@ import {
   formatHours,
   formatLongDate,
   fromMinutes,
+  hasTimesheetApprover,
   hoursOnDate,
   isReminderDue,
+  isValidDate,
+  isValidTime,
   isWeekEditable,
   lastLoggableDay,
   layoutLanes,
+  localDateTime,
+  mondayOf,
   overtimeHours,
   reportedHours,
   slotTimes,
@@ -20,6 +25,7 @@ import {
   totalHours,
   weekDates,
   weekRangeLabel,
+  weekStatusText,
   type NewEntryInput,
   type TimeEntry,
   type TimesheetWeek,
@@ -251,5 +257,83 @@ describe("submit reminder", () => {
   it("is never due for a submitted or approved week", () => {
     expect(isReminderDue(week("SUBMITTED"), "2026-12-21", "09:00")).toBe(false);
     expect(isReminderDue(week("APPROVED"), "2026-12-21", "09:00")).toBe(false);
+  });
+});
+
+describe("database helpers", () => {
+  it("finds the Monday of any day's week", () => {
+    expect(mondayOf("2026-12-17")).toBe("2026-12-14"); // Thursday
+    expect(mondayOf("2026-12-14")).toBe("2026-12-14"); // Monday
+    expect(mondayOf("2026-12-20")).toBe("2026-12-14"); // Sunday
+    expect(mondayOf("2026-12-02")).toBe("2026-11-30"); // across a month
+  });
+
+  it("only accepts real dates and times from the browser", () => {
+    expect(isValidDate("2026-12-17")).toBe(true);
+    expect(isValidDate("2026-02-31")).toBe(false);
+    expect(isValidDate("17/12/2026")).toBe(false);
+    expect(isValidDate(42)).toBe(false);
+    expect(isValidTime("09:30")).toBe(true);
+    expect(isValidTime("24:00")).toBe(false);
+    expect(isValidTime("9:30")).toBe(false);
+  });
+
+  it("reads today and now in Sri Lanka time", () => {
+    // 09:00 UTC is 14:30 in Colombo (UTC+5:30)
+    expect(
+      localDateTime("Asia/Colombo", new Date("2026-12-17T09:00:00Z")),
+    ).toEqual({ today: "2026-12-17", now: "14:30" });
+    // 20:00 UTC is already the next day in Colombo
+    expect(
+      localDateTime("Asia/Colombo", new Date("2026-12-17T20:00:00Z")),
+    ).toEqual({ today: "2026-12-18", now: "01:30" });
+  });
+
+  it("words each status from what is saved", () => {
+    const base = {
+      isCurrentWeek: false,
+      hasApprover: true,
+      submittedOn: "2026-12-04",
+      decidedBy: "Ruwan Perera",
+      decidedOn: "2026-12-07",
+      comment: null,
+    };
+    expect(
+      weekStatusText({
+        ...base,
+        status: "DRAFT",
+        isCurrentWeek: true,
+        submittedOn: null,
+      }),
+    ).toEqual({
+      statusLabel: "Draft",
+      submittedNote: "Not submitted yet",
+      decisionNote: "",
+    });
+    expect(weekStatusText({ ...base, status: "APPROVED" })).toEqual({
+      statusLabel: "Approved · Ruwan Perera",
+      submittedNote: "Submitted Fri 4 Dec",
+      decisionNote: "Approved on Mon 7 Dec.",
+    });
+    expect(
+      weekStatusText({ ...base, status: "REJECTED", comment: "Add Thursday" })
+        .decisionNote,
+    ).toBe("Add Thursday");
+    expect(weekStatusText({ ...base, status: "SUBMITTED" }).statusLabel).toBe(
+      "Submitted · waiting for approval",
+    );
+    expect(
+      weekStatusText({ ...base, status: "SUBMITTED", hasApprover: false })
+        .statusLabel,
+    ).toBe("Submitted");
+  });
+
+  it("knows who has nobody to approve their timesheets", () => {
+    // An employee in a department with a head
+    expect(hasTimesheetApprover("sahan", "ruwan")).toBe(true);
+    // The head of the department themselves
+    expect(hasTimesheetApprover("ruwan", "ruwan")).toBe(false);
+    // A department with no head, like Human Resources
+    expect(hasTimesheetApprover("dilini", null)).toBe(false);
   });
 });
