@@ -15,23 +15,35 @@ export const getSession = cache(async () => {
 });
 
 /**
- * The signed-in person's active employee profile (with their department),
- * or null when nobody is signed in or the profile is missing or inactive.
+ * The employee profile (with its department) linked to the signed-in
+ * account, active or deactivated, or null.
  */
-export const getCurrentEmployee = cache(async () => {
+const getLinkedProfile = cache(async () => {
   const session = await getSession();
   if (!session) return null;
 
-  return prisma.employeeProfile.findFirst({
-    where: { userId: session.user.id, isActive: true },
+  return prisma.employeeProfile.findUnique({
+    where: { userId: session.user.id },
     include: { department: true },
   });
 });
 
 /**
+ * The signed-in person's active employee profile (with their department),
+ * or null when nobody is signed in or the profile is missing or deactivated.
+ */
+export const getCurrentEmployee = cache(async () => {
+  const profile = await getLinkedProfile();
+  return profile?.isActive ? profile : null;
+});
+
+/**
  * Returns the signed-in employee, or redirects:
  * - no session -> /sign-in
- * - signed in, but no active employee profile -> /sign-in?error=not_enrolled
+ * - signed in, but no employee profile -> /sign-in?error=not_enrolled
+ * - the profile was deactivated by HR -> /sign-in?error=deactivated
+ * Checked on every request, so a deactivated person's existing sessions
+ * stop working straight away.
  */
 export async function requireEmployee() {
   const session = await getSession();
@@ -43,10 +55,11 @@ export async function requireEmployee() {
     redirect(hasSessionCookie ? "/sign-in?error=session_expired" : "/sign-in");
   }
 
-  const employee = await getCurrentEmployee();
-  if (!employee) redirect("/sign-in?error=not_enrolled");
+  const profile = await getLinkedProfile();
+  if (!profile) redirect("/sign-in?error=not_enrolled");
+  if (!profile.isActive) redirect("/sign-in?error=deactivated");
 
-  return employee;
+  return profile;
 }
 
 /**

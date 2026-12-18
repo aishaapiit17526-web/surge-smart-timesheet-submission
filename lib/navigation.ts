@@ -4,9 +4,10 @@ import type { SystemRole } from "@/generated/prisma/enums";
  * Sidebar menu config. Plain data only (no React), so it can be unit-tested
  * and passed from the server layout to the client sidebar.
  *
- * Role sections (Department Head, HR, IT) are still being decided. To add
- * one later, add items with a `roles` list here; the sidebar components
- * don't need to change.
+ * Role-only pages go in `sections` ("Department" for Department Heads,
+ * "People" for HR), with a `roles` list on each item. A section with no
+ * visible items is left out. More sections (e.g. for IT) can be added the
+ * same way; the sidebar doesn't change.
  */
 
 export type NavIconName =
@@ -15,6 +16,8 @@ export type NavIconName =
   | "projects"
   | "insights"
   | "calendar"
+  | "people"
+  | "approvals"
   | "settings"
   | "help";
 
@@ -27,11 +30,25 @@ export interface NavItem {
   roles?: readonly SystemRole[];
   /** Leaves the app (for example a mailto: link), so it is never "current". */
   external?: boolean;
+  /**
+   * Pages outside `href` that also belong to this item, as path prefixes
+   * (anything starting with one). They win over a plain `href` match.
+   */
+  alsoActiveFor?: readonly string[];
+}
+
+/** A labelled group under the main menu, e.g. "People" for HR */
+export interface NavSection {
+  id: string;
+  label: string;
+  items: NavItem[];
 }
 
 export interface NavConfig {
   /** Main menu at the top of the sidebar */
   main: NavItem[];
+  /** Labelled groups below the main menu */
+  sections: NavSection[];
   /** Items pinned to the bottom, above the profile button */
   footer: NavItem[];
 }
@@ -77,6 +94,45 @@ export function buildNavConfig(
         icon: "calendar",
       },
     ],
+    sections: [
+      {
+        id: "department",
+        label: "Department",
+        items: [
+          {
+            id: "department-projects",
+            label: "Projects",
+            href: "/department/projects",
+            icon: "projects",
+            roles: ["DEPARTMENT_HEAD"],
+            // A Department Head reaches project team pages from here, so
+            // those stay under Department > Projects rather than My projects
+            alsoActiveFor: ["/projects/"],
+          },
+          {
+            // Placeholder page until timesheet approvals are built (F8)
+            id: "approvals",
+            label: "Approvals",
+            href: "/department/approvals",
+            icon: "approvals",
+            roles: ["DEPARTMENT_HEAD"],
+          },
+        ],
+      },
+      {
+        id: "people",
+        label: "People",
+        items: [
+          {
+            id: "employees",
+            label: "Employees",
+            href: "/hr/employees",
+            icon: "people",
+            roles: ["HR"],
+          },
+        ],
+      },
+    ],
     footer: [
       {
         id: "settings",
@@ -111,8 +167,23 @@ export function getNavItems(
 ): NavConfig {
   return {
     main: config.main.filter((item) => isVisibleTo(item, role)),
+    sections: config.sections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) => isVisibleTo(item, role)),
+      }))
+      .filter((section) => section.items.length > 0),
     footer: config.footer.filter((item) => isVisibleTo(item, role)),
   };
+}
+
+/** Every item in the menu, in display order */
+export function getAllNavItems(nav: NavConfig): NavItem[] {
+  return [
+    ...nav.main,
+    ...nav.sections.flatMap((section) => section.items),
+    ...nav.footer,
+  ];
 }
 
 /** True when `pathname` is the item's page or one of its sub-pages. */
@@ -124,13 +195,21 @@ export function isNavItemActive(pathname: string, item: NavItem): boolean {
 }
 
 /**
- * The id of the item to highlight for `pathname`, or null. When several
- * match (e.g. /department and /department/approvals), the longest wins.
+ * The id of the item to highlight for `pathname`, or null. An item's
+ * `alsoActiveFor` pages come first; otherwise, when several match (e.g.
+ * /department and /department/approvals), the longest href wins.
  */
 export function getActiveNavItemId(
   pathname: string,
   items: NavItem[],
 ): string | null {
+  const claimed = items.find(
+    (item) =>
+      !item.external &&
+      item.alsoActiveFor?.some((prefix) => pathname.startsWith(prefix)),
+  );
+  if (claimed) return claimed.id;
+
   let active: NavItem | null = null;
 
   for (const item of items) {

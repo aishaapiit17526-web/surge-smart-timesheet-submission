@@ -21,6 +21,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   not_enrolled:
     "Your Microsoft account isn't set up in Surge Smart Timesheet yet. Contact HR to be added.",
   session_expired: "Your session has ended. Please sign in again.",
+  deactivated: "Your account has been deactivated. Contact HR.",
 };
 const DEFAULT_ERROR_MESSAGE =
   "We couldn't sign you in. If you're new, ask HR to add you before you sign in.";

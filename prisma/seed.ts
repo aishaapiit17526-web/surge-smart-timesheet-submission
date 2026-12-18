@@ -1,6 +1,14 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient, SystemRole } from "../generated/prisma/client";
+import {
+  EmploymentType,
+  PrismaClient,
+  SystemRole,
+} from "../generated/prisma/client";
+import {
+  PROJECT_MANAGER_ROLE,
+  type ProjectRole,
+} from "../lib/config/project-roles";
 import {
   BREAK_END,
   BREAK_START,
@@ -89,30 +97,72 @@ const EMPLOYEES: {
     systemRole: SystemRole.DEPARTMENT_HEAD,
     email: "nadeesha.fernando@example.com",
   },
-  // Everyday employees, so My timesheet and the approval screens have data
+  // Technology team members (sample people for the project teams)
   {
     employeeNo: "SG-006",
-    fullName: "Sahan Jayasuriya",
+    fullName: "Sachini Rajapaksha",
     jobTitle: "Software Engineer",
     department: "Technology",
     systemRole: SystemRole.EMPLOYEE,
-    email: "sahan.jayasuriya@example.com",
+    email: "sachini.rajapaksha@example.com",
   },
   {
     employeeNo: "SG-007",
+    fullName: "Kavindu Jayasuriya",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "kavindu.jayasuriya@example.com",
+  },
+  {
+    employeeNo: "SG-008",
+    fullName: "Hiruni Senanayake",
+    jobTitle: "QA Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "hiruni.senanayake@example.com",
+  },
+  {
+    employeeNo: "SG-009",
+    fullName: "Pasan Wijesinghe",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "pasan.wijesinghe@example.com",
+  },
+  {
+    employeeNo: "SG-010",
+    fullName: "Nimesha Perera",
+    jobTitle: "QA Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "nimesha.perera@example.com",
+  },
+  // Not on any project, so the Department Head's Projects page lists them
+  {
+    employeeNo: "SG-011",
+    fullName: "Imesh Fernando",
+    jobTitle: "Software Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "imesh.fernando@example.com",
+  },
+  {
+    employeeNo: "SG-012",
+    fullName: "Ravindu Silva",
+    jobTitle: "DevOps Engineer",
+    department: "Technology",
+    systemRole: SystemRole.EMPLOYEE,
+    email: "ravindu.silva@example.com",
+  },
+  // A designer, so the Head of Design has a timesheet to approve
+  {
+    employeeNo: "SG-013",
     fullName: "Ishara Gunawardena",
     jobTitle: "UI/UX Designer",
     department: "Design",
     systemRole: SystemRole.EMPLOYEE,
     email: "ishara.gunawardena@example.com",
-  },
-  {
-    employeeNo: "SG-008",
-    fullName: "Kavindu Rathnayake",
-    jobTitle: "QA Engineer",
-    department: "Technology",
-    systemRole: SystemRole.EMPLOYEE,
-    email: "kavindu.rathnayake@example.com",
   },
 ];
 
@@ -148,23 +198,25 @@ const PROJECTS: {
   },
 ];
 
-// ---------------------------------------------------------------------------
-// PROJECT ASSIGNMENTS: who works on which project, and their role in it.
-// Assigned by the Head of Technology (F3); the role is set by the PM (F4).
-// ---------------------------------------------------------------------------
-const ASSIGNMENTS: {
-  projectCode: string;
-  employeeNo: string;
-  projectRole: string;
-}[] = [
-  { projectCode: "EDU", employeeNo: "SG-006", projectRole: "Developer" },
-  { projectCode: "FIT", employeeNo: "SG-006", projectRole: "Developer" },
-  { projectCode: "EDU", employeeNo: "SG-007", projectRole: "UI/UX Designer" },
-  { projectCode: "FIT", employeeNo: "SG-007", projectRole: "UI/UX Designer" },
-  { projectCode: "EDU", employeeNo: "SG-008", projectRole: "QA Engineer" },
-  { projectCode: "FIT", employeeNo: "SG-008", projectRole: "QA Engineer" },
-];
-const ASSIGNED_BY = "SG-002"; // Ruwan Perera, Head of Technology
+// Project code -> its sample team members (besides the PM, who is always on
+// the team as "Project Manager"). A null role shows as "Role not set".
+const TEAMS: Record<
+  string,
+  {
+    employeeNo: string;
+    projectRole: Exclude<ProjectRole, "Project Manager"> | null;
+  }[]
+> = {
+  EDU: [
+    { employeeNo: "SG-006", projectRole: "Frontend Developer" },
+    { employeeNo: "SG-007", projectRole: "Backend Developer" },
+    { employeeNo: "SG-008", projectRole: null },
+  ],
+  FIT: [
+    { employeeNo: "SG-009", projectRole: "Full-stack Developer" },
+    { employeeNo: "SG-010", projectRole: "QA Engineer" },
+  ],
+};
 
 // ---------------------------------------------------------------------------
 // SAMPLE TIMESHEETS, counted back from the current week (weeksAgo 0 = this
@@ -197,7 +249,7 @@ type SampleWeek = {
 };
 
 const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
-  // Sahan Jayasuriya, Software Engineer
+  // Sachini Rajapaksha, Software Engineer
   "SG-006": [
     {
       weeksAgo: 0,
@@ -260,7 +312,7 @@ const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
     },
   ],
 
-  // Kavindu Rathnayake, QA Engineer
+  // Hiruni Senanayake, QA Engineer
   "SG-008": [
     {
       weeksAgo: 0,
@@ -312,7 +364,7 @@ const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
   ],
 
   // Ishara Gunawardena, UI/UX Designer (approved by the Head of Design)
-  "SG-007": [
+  "SG-013": [
     {
       weeksAgo: 0,
       status: "DRAFT",
@@ -533,7 +585,7 @@ const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
       weeksAgo: 1,
       status: "SUBMITTED",
       plan: [
-        { title: "Onboarding Ishara and Kavindu", hours: [5, 7, 7, 7, 7] },
+        { title: "Onboarding new joiners", hours: [5, 7, 7, 7, 7] },
         {
           title: "HR policy briefing",
           hours: [2, 0, 0, 0, 0],
@@ -643,7 +695,14 @@ async function main() {
     const profile = await prisma.employeeProfile.upsert({
       where: { employeeNo: employee.employeeNo },
       update: data,
-      create: { employeeNo: employee.employeeNo, ...data },
+      // Seeded employees start Full-time and active. Set on create only, so
+      // running the seed again never reactivates someone HR has deactivated.
+      create: {
+        employeeNo: employee.employeeNo,
+        ...data,
+        employmentType: EmploymentType.FULL_TIME,
+        isActive: true,
+      },
     });
     employeeIds[employee.employeeNo] = profile.id;
   }
@@ -657,6 +716,7 @@ async function main() {
   }
 
   // 4. Projects (unique by code)
+  const projectIds: Record<string, string> = {};
   for (const project of PROJECTS) {
     const data = {
       name: project.name,
@@ -665,36 +725,56 @@ async function main() {
       managerId: employeeIds[project.managerEmployeeNo],
       jiraProjectKey: project.jiraProjectKey,
     };
-    await prisma.project.upsert({
+    const saved = await prisma.project.upsert({
       where: { code: project.code },
       update: data,
       create: { code: project.code, ...data },
     });
+    projectIds[project.code] = saved.id;
   }
 
-  // 5. Project assignments (unique by project + employee). An existing
-  //    assignment is left as it is, so changes made in the app are kept.
-  const projectIds: Record<string, string> = {};
-  for (const project of await prisma.project.findMany()) {
-    projectIds[project.code] = project.id;
-  }
-  for (const assignment of ASSIGNMENTS) {
+  // 5. Project teams (unique by project + employee)
+  let teamMembers = 0;
+  for (const project of PROJECTS) {
+    const projectId = projectIds[project.code];
+    const managerId = employeeIds[project.managerEmployeeNo];
+    // Added by the head of the project's department (or the PM if none)
+    const headNo = DEPARTMENT_HEADS[project.department];
+    const assignedById = headNo ? employeeIds[headNo] : managerId;
+    const now = new Date();
+
+    // The PM is always on their own team, as "Project Manager"
     await prisma.projectAssignment.upsert({
-      where: {
-        projectId_employeeId: {
-          projectId: projectIds[assignment.projectCode],
-          employeeId: employeeIds[assignment.employeeNo],
-        },
-      },
-      update: {},
+      where: { projectId_employeeId: { projectId, employeeId: managerId } },
+      update: { projectRole: PROJECT_MANAGER_ROLE },
       create: {
-        projectId: projectIds[assignment.projectCode],
-        employeeId: employeeIds[assignment.employeeNo],
-        assignedById: employeeIds[ASSIGNED_BY],
-        projectRole: assignment.projectRole,
-        roleSetAt: new Date(),
+        projectId,
+        employeeId: managerId,
+        assignedById,
+        projectRole: PROJECT_MANAGER_ROLE,
+        roleSetAt: now,
       },
     });
+
+    // Sample members only while the team is still empty, so running the
+    // seed again never re-adds someone the Department Head removed or
+    // undoes a role the PM changed.
+    const others = await prisma.projectAssignment.count({
+      where: { projectId, employeeId: { not: managerId } },
+    });
+    if (others > 0) continue;
+
+    const created = await prisma.projectAssignment.createMany({
+      data: (TEAMS[project.code] ?? []).map((member) => ({
+        projectId,
+        employeeId: employeeIds[member.employeeNo],
+        assignedById,
+        projectRole: member.projectRole,
+        roleSetAt: member.projectRole ? now : null,
+      })),
+      skipDuplicates: true,
+    });
+    teamMembers += created.count;
   }
 
   // 6. Sample timesheets (unique by employee + week). A week that already
@@ -704,7 +784,7 @@ async function main() {
   const thisMonday = mondayOf(today);
   let timesheetCount = 0;
   for (const [employeeNo, weeks] of Object.entries(SAMPLE_TIMESHEETS)) {
-        const employee = EMPLOYEES.find((e) => e.employeeNo === employeeNo)!;
+    const employee = EMPLOYEES.find((e) => e.employeeNo === employeeNo)!;
     // Approved (or sent back) by the head of their department. Heads and HR
     // have nobody above them, so their weeks are never approved.
     const approverNo = DEPARTMENT_HEADS[employee.department];
@@ -762,7 +842,7 @@ async function main() {
   }
 
   console.log(
-    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${ASSIGNMENTS.length} project assignments, ${timesheetCount} sample timesheets.`,
+    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${timesheetCount} sample timesheets.`,
   );
 }
 

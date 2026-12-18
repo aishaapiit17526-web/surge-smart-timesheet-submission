@@ -84,6 +84,12 @@ enum SystemRole {
   IT_ADMIN
 }
 
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+}
+
 enum ConnectorType {
   JIRA
   GITHUB
@@ -111,30 +117,33 @@ enum EntrySource {
 }
 
 model Department {
-  id        String            @id @default(cuid())
-  name      String            @unique
-  headId    String?           @unique
-  head      EmployeeProfile?  @relation("DepartmentHead", fields: [headId], references: [id])
-  members   EmployeeProfile[] @relation("DepartmentMembers")
-  projects  Project[]
-  createdAt DateTime          @default(now())
+  id          String            @id @default(cuid())
+  name        String            @unique
+  headId      String?           @unique
+  head        EmployeeProfile?  @relation("DepartmentHead", fields: [headId], references: [id])
+  members     EmployeeProfile[] @relation("DepartmentMembers")
+  projects    Project[]
+  createdAt   DateTime          @default(now())
+  // Calendar (back-relation only, no SQL change)
+  commitments Commitment[]
 }
 
 // F2: created by HR before the employee ever signs in
 model EmployeeProfile {
-  id           String     @id @default(cuid())
-  employeeNo   String     @unique
-  fullName     String
-  email        String     @unique
-  jobTitle     String
-  systemRole   SystemRole @default(EMPLOYEE)
-  departmentId String
-  department   Department @relation("DepartmentMembers", fields: [departmentId], references: [id])
-  userId       String?    @unique // linked on first Microsoft sign-in
-  user         User?      @relation(fields: [userId], references: [id])
-  isActive     Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id             String         @id @default(cuid())
+  employeeNo     String         @unique
+  fullName       String
+  email          String         @unique
+  jobTitle       String
+  systemRole     SystemRole     @default(EMPLOYEE)
+  departmentId   String
+  department     Department     @relation("DepartmentMembers", fields: [departmentId], references: [id])
+  userId         String?        @unique // linked on first Microsoft sign-in
+  user           User?          @relation(fields: [userId], references: [id])
+  isActive       Boolean        @default(true) // false = deactivated by HR (never deleted)
+  employmentType EmploymentType @default(FULL_TIME)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   headOf            Department?         @relation("DepartmentHead")
   managedProjects   Project[]           @relation("ProjectManager")
@@ -147,6 +156,21 @@ model EmployeeProfile {
   timesheets        Timesheet[]         @relation("TimesheetOwner")
   timesheetsDecided Timesheet[]         @relation("TimesheetDecider")
   auditLogs         AuditLog[]
+
+  // Calendar (back-relations only, no SQL change)
+  commitmentsCreated      Commitment[]            @relation("CommitmentCreatedBy")
+  commitmentsUpdated      Commitment[]            @relation("CommitmentUpdatedBy")
+  commitmentsCancelled    Commitment[]            @relation("CommitmentCancelledBy")
+  commitmentParticipation CommitmentParticipant[] @relation("CommitmentParticipantEmployee")
+  participantsAdded       CommitmentParticipant[] @relation("CommitmentParticipantAddedBy")
+  participantsRemoved     CommitmentParticipant[] @relation("CommitmentParticipantRemovedBy")
+  reminderRules           ReminderRule[]          @relation("ReminderRuleEmployee")
+  reminderRulesCreated    ReminderRule[]          @relation("ReminderRuleCreatedBy")
+  reminderOccurrences     ReminderOccurrence[]    @relation("ReminderOccurrenceEmployee")
+  calendarNotifications   CalendarNotification[]  @relation("CalendarNotificationRecipient")
+  calendarGrants          CalendarCompanyGrant[]  @relation("CalendarGrantEmployee")
+  calendarGrantsGiven     CalendarCompanyGrant[]  @relation("CalendarGrantGrantedBy")
+  calendarGrantsRevoked   CalendarCompanyGrant[]  @relation("CalendarGrantRevokedBy")
 }
 
 // Client (Surge Global) project
@@ -166,6 +190,8 @@ model Project {
   assignments    ProjectAssignment[]
   requests       ConnectorRequest[]
   entries        TimesheetEntry[]
+  // Calendar (back-relation only, no SQL change)
+  commitments    Commitment[]
 }
 
 // F3 creates the row; F4 sets projectRole
@@ -273,4 +299,182 @@ model AuditLog {
   entityId   String
   details    Json?
   createdAt  DateTime        @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CALENDAR MODULE (additive). New tables only; existing tables are unchanged.
+// The only edits to existing models are Prisma back-relation fields, which
+// produce no SQL.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum CommitmentCategory {
+  COMPANY
+  DEPARTMENT
+  PROJECT
+  PERSONAL
+}
+
+enum CommitmentStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum ParticipantStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum ReminderScope {
+  SHARED
+  INDIVIDUAL
+}
+
+enum ReminderOccurrenceStatus {
+  SCHEDULED
+  DELIVERED
+  CANCELLED
+}
+
+enum CalendarNotificationType {
+  ASSIGNED
+  ACCEPTED
+  DECLINED
+  REMINDER
+  RESCHEDULED
+  UPDATED
+  CANCELLED
+  REMOVED
+}
+
+// One shared record per commitment; people are linked via CommitmentParticipant.
+model Commitment {
+  id               String             @id @default(cuid())
+  category         CommitmentCategory
+  title            String             @db.VarChar(200)
+  description      String?            @db.VarChar(4000)
+  location         String?            @db.VarChar(300)
+  meetingUrl       String?            @db.VarChar(1000)
+  allDay           Boolean            @default(false)
+  // Only meaningful when allDay: true blocks the whole Colombo day.
+  reservesWholeDay Boolean            @default(false)
+  // Timed: real UTC instants. All-day: UTC bounds of the Colombo day.
+  startsAt         DateTime
+  endsAt           DateTime
+  // Intended Asia/Colombo date (keeps all-day commitments on the right day).
+  localDate        DateTime           @db.Date
+  status           CommitmentStatus   @default(ACTIVE)
+  projectId        String?
+  project          Project?           @relation(fields: [projectId], references: [id])
+  departmentId     String?
+  department       Department?        @relation(fields: [departmentId], references: [id])
+  createdById      String
+  createdBy        EmployeeProfile    @relation("CommitmentCreatedBy", fields: [createdById], references: [id])
+  updatedById      String?
+  updatedBy        EmployeeProfile?   @relation("CommitmentUpdatedBy", fields: [updatedById], references: [id])
+  cancelledById    String?
+  cancelledBy      EmployeeProfile?   @relation("CommitmentCancelledBy", fields: [cancelledById], references: [id])
+  cancelledAt      DateTime?
+  // Bumped whenever date/time changes; reminder occurrences follow it.
+  scheduleVersion  Int                @default(1)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  participants  CommitmentParticipant[]
+  reminderRules ReminderRule[]
+  occurrences   ReminderOccurrence[]
+  notifications CalendarNotification[]
+
+  @@index([startsAt, endsAt])
+  @@index([projectId])
+  @@index([departmentId])
+  @@index([category, status])
+}
+
+model CommitmentParticipant {
+  id           String            @id @default(cuid())
+  commitmentId String
+  commitment   Commitment        @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+  employeeId   String
+  employee     EmployeeProfile   @relation("CommitmentParticipantEmployee", fields: [employeeId], references: [id])
+  status       ParticipantStatus @default(PENDING)
+  isOrganiser  Boolean           @default(false)
+  respondedAt  DateTime?
+  addedById    String
+  addedBy      EmployeeProfile   @relation("CommitmentParticipantAddedBy", fields: [addedById], references: [id])
+  addedAt      DateTime          @default(now())
+  removedAt    DateTime?
+  removedById  String?
+  removedBy    EmployeeProfile?  @relation("CommitmentParticipantRemovedBy", fields: [removedById], references: [id])
+
+  @@unique([commitmentId, employeeId])
+  @@index([employeeId, status])
+}
+
+// SHARED rules have employeeId = null; INDIVIDUAL rules belong to one participant.
+model ReminderRule {
+  id            String           @id @default(cuid())
+  commitmentId  String
+  commitment    Commitment       @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+  scope         ReminderScope
+  employeeId    String?
+  employee      EmployeeProfile? @relation("ReminderRuleEmployee", fields: [employeeId], references: [id])
+  offsetMinutes Int
+  createdById   String
+  createdBy     EmployeeProfile  @relation("ReminderRuleCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime         @default(now())
+
+  @@index([commitmentId, scope])
+  @@index([employeeId])
+}
+
+// One row per person per delivery time; shared + individual at the same minute collapse to one row.
+model ReminderOccurrence {
+  id              String                   @id @default(cuid())
+  commitmentId    String
+  commitment      Commitment               @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        EmployeeProfile          @relation("ReminderOccurrenceEmployee", fields: [employeeId], references: [id])
+  fireAt          DateTime
+  scheduleVersion Int
+  status          ReminderOccurrenceStatus @default(SCHEDULED)
+  deliveredAt     DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime                 @default(now())
+
+  @@index([employeeId, status, fireAt])
+  @@index([commitmentId, status])
+}
+
+// Persistent, recipient-specific in-app notifications (Calendar).
+model CalendarNotification {
+  id           String                   @id @default(cuid())
+  recipientId  String
+  recipient    EmployeeProfile          @relation("CalendarNotificationRecipient", fields: [recipientId], references: [id])
+  type         CalendarNotificationType
+  commitmentId String?
+  commitment   Commitment?              @relation(fields: [commitmentId], references: [id], onDelete: SetNull)
+  title        String                   @db.VarChar(300)
+  body         String                   @db.VarChar(1000)
+  // Prevents duplicate delivery (e.g. "reminder:<occurrenceId>").
+  dedupeKey    String?                  @unique
+  readAt       DateTime?
+  createdAt    DateTime                 @default(now())
+
+  @@index([recipientId, readAt, createdAt])
+}
+
+// Explicit company-commitment authority (no SystemRole change). Active = revokedAt is null.
+model CalendarCompanyGrant {
+  id          String           @id @default(cuid())
+  employeeId  String
+  employee    EmployeeProfile  @relation("CalendarGrantEmployee", fields: [employeeId], references: [id])
+  grantedById String
+  grantedBy   EmployeeProfile  @relation("CalendarGrantGrantedBy", fields: [grantedById], references: [id])
+  grantedAt   DateTime         @default(now())
+  revokedById String?
+  revokedBy   EmployeeProfile? @relation("CalendarGrantRevokedBy", fields: [revokedById], references: [id])
+  revokedAt   DateTime?
+
+  @@index([employeeId, revokedAt])
 }

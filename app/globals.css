@@ -67,6 +67,33 @@
   --guide-line: rgba(0, 0, 0, 0.05);
   --curve: #b5b5b5;
   --marker: #222222;
+
+  /* Form fields and red buttons (docs/design/f2-employees) */
+  --field-border: rgba(0, 0, 0, 0.14);
+  --field-bg: rgba(255, 255, 255, 0.72);
+  --button-red-shadow: 0 8px 22px rgba(233, 29, 39, 0.28);
+  --segment-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+
+  /* Errors, warnings and the Deactivate button */
+  --danger: #b3141c;
+  --danger-bg: rgba(233, 29, 39, 0.1);
+
+  /* Project teams (docs/design/f3-f4-project-teams): the ring between
+     overlapping avatars, and pop-up dialogs over a dimmed page */
+  --avatar-ring: #ffffff;
+  --dialog-bg: rgba(250, 250, 250, 0.96);
+  --dialog-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --backdrop: rgba(0, 0, 0, 0.28);
+
+  /* "Active" status pill and its glowing dot */
+  --status-active-text: #14532d;
+  --status-active-bg: rgba(22, 163, 74, 0.12);
+  --status-active-dot: #22c55e;
+  --status-glow-ring: rgba(34, 197, 94, 0.22);
+  --status-glow: rgba(34, 197, 94, 0.65);
+  --status-glow-ring-pulse: rgba(34, 197, 94, 0.14);
+  --status-glow-pulse: rgba(34, 197, 94, 0.9);
 }
 
 .dark {
@@ -116,6 +143,28 @@
   --guide-line: rgba(255, 255, 255, 0.05);
   --curve: #4a4a4a;
   --marker: #ffffff;
+
+  --field-border: rgba(255, 255, 255, 0.16);
+  --field-bg: rgba(255, 255, 255, 0.06);
+  --segment-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+
+  --danger: #ff8a8f;
+  /* The red-tinted banner in docs/design/f3-f4-project-teams (dark) */
+  --danger-bg: rgba(233, 29, 39, 0.16);
+
+  --avatar-ring: #2a2a2a;
+  --dialog-bg: rgba(31, 31, 32, 0.96);
+  --dialog-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --backdrop: rgba(0, 0, 0, 0.55);
+
+  --status-active-text: #86efac;
+  --status-active-bg: rgba(34, 197, 94, 0.14);
+  --status-active-dot: #4ade80;
+  --status-glow-ring: rgba(74, 222, 128, 0.2);
+  --status-glow: rgba(74, 222, 128, 0.65);
+  --status-glow-ring-pulse: rgba(74, 222, 128, 0.12);
+  --status-glow-pulse: rgba(74, 222, 128, 0.9);
 }
 
 /* Tailwind classes for the colours above, e.g. bg-background, text-ink, text-sub */
@@ -142,8 +191,20 @@
   --color-avatar-text: var(--avatar-text);
   --color-badge-bg: var(--badge-bg);
   --color-badge-text: var(--badge-text);
+  --color-field-border: var(--field-border);
+  --color-field-bg: var(--field-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-status-active-text: var(--status-active-text);
+  --color-status-active-bg: var(--status-active-bg);
+  --color-avatar-ring: var(--avatar-ring);
+  --color-dialog-bg: var(--dialog-bg);
+  --color-backdrop: var(--backdrop);
 
   --shadow-nav-active: var(--nav-active-shadow);
+  --shadow-button-red: var(--button-red-shadow);
+  --shadow-segment: var(--segment-shadow);
+  --shadow-dialog: var(--dialog-shadow);
 
   --font-sans: var(--font-instrument-sans), Helvetica, Arial, sans-serif;
   --font-heading: var(--font-inter-tight), Helvetica, Arial, sans-serif;
@@ -257,6 +318,40 @@ body {
   .focus-ring:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+
+  /* Green dot of the "Active" status pill: glows like a bulb, and stays
+     still for people who asked for less motion */
+  .status-bulb {
+    background: var(--status-active-dot);
+    box-shadow:
+      0 0 0 3px var(--status-glow-ring),
+      0 0 10px 2px var(--status-glow);
+    animation: status-bulb 2.4s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .status-bulb {
+      animation: none;
+    }
+  }
+}
+
+@keyframes status-bulb {
+  50% {
+    box-shadow:
+      0 0 0 4px var(--status-glow-ring-pulse),
+      0 0 16px 4px var(--status-glow-pulse);
+  }
+}
+
+/* My timesheet: the red overtime bar grows in from the left */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 
