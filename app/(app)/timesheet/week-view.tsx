@@ -15,8 +15,13 @@ import {
   type NewEntryInput,
   type TimesheetWeek,
 } from "@/lib/timesheet/week";
+import type {
+  JiraSuggestion,
+  JiraSuggestionsResult,
+} from "@/lib/connectors/jira-shared";
 import { addTimeEntry, submitTimesheet } from "./actions";
 import { AddTimePanel, ReadOnlyPanel } from "./add-time-panel";
+import { JiraSuggestions } from "./jira-suggestions";
 import { WeekCalendar } from "./week-calendar";
 import { WeekSummary } from "./week-summary";
 
@@ -31,12 +36,15 @@ export function WeekView({
   today,
   now,
   hasApprover,
+  jira,
 }: {
   week: TimesheetWeek;
   today: string;
   now: string;
   /** False for Department Heads and HR: nobody approves their timesheets */
   hasApprover: boolean;
+  /** Jira issues for this week (only given for the current week) */
+  jira?: JiraSuggestionsResult;
 }) {
   const days = weekDates(week.weekStart);
   const editable = isWeekEditable(week.status);
@@ -50,6 +58,7 @@ export function WeekView({
     title: "",
     note: "",
     source: "MANUAL",
+    issueKey: undefined,
   });
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -71,6 +80,7 @@ export function WeekView({
       start: slot.start,
       end: slot.end,
       source: "MANUAL",
+      issueKey: undefined,
     });
   }
 
@@ -85,6 +95,19 @@ export function WeekView({
       note: "",
       // Teams meetings are in the Outlook calendar too
       source: "OUTLOOK",
+      issueKey: undefined,
+    });
+  }
+
+
+  function useJiraIssue(issue: JiraSuggestion) {
+    changeDraft({
+      ...draft,
+      title: `${issue.key} ${issue.summary}`.slice(0, 200),
+      // The person has to say what they did on the issue
+      note: "",
+      source: "JIRA",
+      issueKey: issue.key,
     });
   }
 
@@ -115,6 +138,7 @@ export function WeekView({
         title: "",
         note: "",
         source: "MANUAL",
+        issueKey: undefined,
       });
     });
   }
@@ -184,16 +208,19 @@ export function WeekView({
           onPickMeeting={pickMeeting}
         />
         {editable ? (
-          <AddTimePanel
-            days={days}
-            today={today}
-            entries={week.entries}
-            draft={draft}
-            error={error}
-            saving={saving}
-            onChange={changeDraft}
-            onAdd={addEntry}
-          />
+          <div className="flex flex-col gap-[22px]">
+            <AddTimePanel
+              days={days}
+              today={today}
+              entries={week.entries}
+              draft={draft}
+              error={error}
+              saving={saving}
+              onChange={changeDraft}
+              onAdd={addEntry}
+            />
+            {jira && <JiraSuggestions result={jira} onUse={useJiraIssue} />}
+          </div>
         ) : (
           <ReadOnlyPanel
             statusLabel={week.statusLabel}

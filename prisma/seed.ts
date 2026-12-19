@@ -164,6 +164,15 @@ const EMPLOYEES: {
     systemRole: SystemRole.EMPLOYEE,
     email: "ishara.gunawardena@example.com",
   },
+  // Approves or rejects connector requests (F6)
+  {
+    employeeNo: "SG-014",
+    fullName: "Nuwan Bandara",
+    jobTitle: "IT Administrator",
+    department: "IT Operations",
+    systemRole: SystemRole.IT_ADMIN,
+    email: "nuwan.bandara@example.com",
+  },
 ];
 
 // Department -> employeeNo of its head. Human Resources and IT Operations have no head.
@@ -196,6 +205,19 @@ const PROJECTS: {
     managerEmployeeNo: "SG-004",
     jiraProjectKey: "FIT",
   },
+];
+
+// ---------------------------------------------------------------------------
+// APPROVED JIRA ACCESS, so these people can connect Jira on Settings ->
+// Connections. Requested by the project's PM (F5), approved by IT (F6).
+// ---------------------------------------------------------------------------
+const IT_ADMIN = "SG-014";
+const JIRA_ACCESS: { projectCode: string; employeeNo: string }[] = [
+  { projectCode: "EDU", employeeNo: "SG-006" },
+  { projectCode: "EDU", employeeNo: "SG-007" },
+  { projectCode: "EDU", employeeNo: "SG-008" },
+  { projectCode: "FIT", employeeNo: "SG-009" },
+  { projectCode: "FIT", employeeNo: "SG-010" },
 ];
 
 // Project code -> its sample team members (besides the PM, who is always on
@@ -340,7 +362,8 @@ const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
       // Sent back: can be fixed and submitted again
       weeksAgo: 2,
       status: "REJECTED",
-      comment: "Please split Wednesday's testing between EduTrack and FitPulse.",
+      comment:
+        "Please split Wednesday's testing between EduTrack and FitPulse.",
       plan: [{ title: "Testing", hours: [7, 7, 7, 7, 7] }],
     },
     {
@@ -486,7 +509,7 @@ const SAMPLE_TIMESHEETS: Record<string, SampleWeek[]> = {
     {
       weeksAgo: 4,
       status: "APPROVED",
-            plan: [{ title: "FitPulse hiring", hours: [7, 7, 7, 7, 7] }],
+      plan: [{ title: "FitPulse hiring", hours: [7, 7, 7, 7, 7] }],
     },
   ],
 
@@ -777,7 +800,37 @@ async function main() {
     teamMembers += created.count;
   }
 
-  // 6. Sample timesheets (unique by employee + week). A week that already
+  // 6. Approved Jira access. Only added when this person has no Jira request
+  //    for the project yet, so requests made in the app are never touched.
+  let jiraApprovals = 0;
+  for (const access of JIRA_ACCESS) {
+    const project = PROJECTS.find((p) => p.code === access.projectCode)!;
+    const existing = await prisma.connectorRequest.findFirst({
+      where: {
+        employeeId: employeeIds[access.employeeNo],
+        projectId: projectIds[access.projectCode],
+        connector: "JIRA",
+      },
+      select: { id: true },
+    });
+    if (existing) continue;
+
+    await prisma.connectorRequest.create({
+      data: {
+        employeeId: employeeIds[access.employeeNo],
+        projectId: projectIds[access.projectCode],
+        connector: "JIRA",
+        reason: "Log time against the project's Jira issues.",
+        status: "APPROVED",
+        requestedById: employeeIds[project.managerEmployeeNo],
+        decidedById: employeeIds[IT_ADMIN],
+        decidedAt: new Date(),
+      },
+    });
+    jiraApprovals++;
+  }
+
+  // 7. Sample timesheets (unique by employee + week). A week that already
   //    exists is left as it is, and entries are only added to an empty
   //    week, so time added in the app is never touched.
   const { today } = localDateTime(TIME_ZONE, new Date());
@@ -842,7 +895,7 @@ async function main() {
   }
 
   console.log(
-    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${timesheetCount} sample timesheets.`,
+    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${jiraApprovals} new Jira approvals, ${timesheetCount} sample timesheets.`,
   );
 }
 

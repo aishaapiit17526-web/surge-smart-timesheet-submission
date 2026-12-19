@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { loadJiraSuggestions } from "@/lib/connectors/jira";
 import { requireEmployee } from "@/lib/permissions";
 import { loadTimesheetWeeks } from "@/lib/timesheet/load";
 import { TIME_ZONE, localDateTime, mondayOf } from "@/lib/timesheet/week";
@@ -17,10 +18,11 @@ export default async function TimesheetPage() {
   // "Today" and "now" in Sri Lanka, not the server's UTC clock
   const { today, now } = localDateTime(TIME_ZONE, new Date());
   const currentWeekStart = mondayOf(today);
-  const { weeks, hasApprover } = await loadTimesheetWeeks(
-    employee.id,
-    currentWeekStart,
-  );
+  // Both at once: the database and Jira don't wait for each other
+  const [{ weeks, hasApprover }, jira] = await Promise.all([
+    loadTimesheetWeeks(employee.id, currentWeekStart),
+    loadJiraSuggestions(employee.id, currentWeekStart),
+  ]);
 
   return (
     <TimesheetScreen
@@ -29,6 +31,7 @@ export default async function TimesheetPage() {
       now={now}
       weeks={weeks}
       hasApprover={hasApprover}
+      jira={jira}
     />
   );
 }

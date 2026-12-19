@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { JiraSuggestionsResult } from "@/lib/connectors/jira-shared";
 import {
   isReminderDue,
   weekRangeLabel,
@@ -18,6 +19,8 @@ interface TimesheetScreenProps {
   weeks: TimesheetWeek[];
   /** False for Department Heads and HR: nobody approves their timesheets */
   hasApprover: boolean;
+  /** Jira issues for this week, shown under the form */
+  jira: JiraSuggestionsResult;
 }
 
 /**
@@ -32,6 +35,7 @@ export function TimesheetScreen({
   now,
   weeks,
   hasApprover,
+  jira,
 }: TimesheetScreenProps) {
   // weekStart of every open week
   const [openWeeks, setOpenWeeks] = useState<string[]>([currentWeekStart]);
@@ -65,7 +69,14 @@ export function TimesheetScreen({
 
   function renderWeek(week: TimesheetWeek) {
     return (
-      <WeekView week={week} today={today} now={now} hasApprover={hasApprover} />
+      <WeekView
+        week={week}
+        today={today}
+        now={now}
+        hasApprover={hasApprover}
+        // Jira is only asked about this week
+        jira={week.weekStart === currentWeekStart ? jira : undefined}
+      />
     );
   }
 

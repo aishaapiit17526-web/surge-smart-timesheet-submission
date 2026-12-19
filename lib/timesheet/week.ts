@@ -474,6 +474,8 @@ export interface NewEntryInput {
   title: string;
   note: string;
   source: EntrySource;
+  /** For time from a Jira issue: its key, e.g. "EDU-12" */
+  issueKey?: string;
 }
 
 /**
