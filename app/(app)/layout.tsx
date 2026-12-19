@@ -4,6 +4,7 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { getNavItems } from "@/lib/navigation";
 import { getSession, requireEmployee } from "@/lib/permissions";
 import { unreadCalendarCount } from "@/server/calendar/queries";
+import { approvalNavInfo } from "@/server/timesheet-approvals/queries";
 
 // Who is signed in decides what this layout shows, so there is no useful
 // static version to prerender. Navigations into it wait for the server.
@@ -16,7 +17,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   // Everyone sees the employee menu; getNavItems adds role-only sections
   // (e.g. "People" for HR) from lib/navigation.ts.
-  const nav = getNavItems(employee.systemRole);
+  // Time approvals shows for reviewers (from records), with the number of
+  // weeks waiting on them (never throws)
+  const approvals = await approvalNavInfo(employee);
+  const nav = getNavItems(employee.systemRole, undefined, {
+    reviewer: approvals.isReviewer,
+  });
   // getSession() is cached, so this reuses the lookup requireEmployee() made.
   // The signed-in account's email, or the profile's work email as a fallback.
   const session = await getSession();
@@ -26,7 +32,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     email: session?.user.email ?? employee.email,
   };
   // Unread Calendar notifications on the existing Calendar item (never throws).
-  const counts = { calendar: await unreadCalendarCount(employee.id) };
+  const counts = {
+    calendar: await unreadCalendarCount(employee.id),
+    approvals: approvals.pending,
+  };
 
   return (
     <>

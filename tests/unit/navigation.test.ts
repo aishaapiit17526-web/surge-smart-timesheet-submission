@@ -140,22 +140,14 @@ describe("People > Employees section", () => {
 });
 
 describe("Department section", () => {
-  it("shows Department > Projects and Approvals to a Department Head", () => {
+  it("shows Department > Projects to a Department Head", () => {
     const nav = getNavItems(SystemRole.DEPARTMENT_HEAD, config);
 
     expect(sectionIds(nav)).toEqual(["department"]);
     expect(nav.sections[0].label).toBe("Department");
-    expect(ids(nav.sections[0].items)).toEqual([
-      "department-projects",
-      "approvals",
-    ]);
-    expect(nav.sections[0].items.map((item) => item.label)).toEqual([
-      "Projects",
-      "Approvals",
-    ]);
+    expect(ids(nav.sections[0].items)).toEqual(["department-projects"]);
     expect(nav.sections[0].items.map((item) => item.href)).toEqual([
       "/department/projects",
-      "/department/approvals",
     ]);
   });
 
@@ -169,7 +161,6 @@ describe("Department section", () => {
       "insights",
       "calendar",
       "department-projects",
-      "approvals",
       "settings",
       "help",
     ]);
@@ -195,6 +186,26 @@ describe("Department section", () => {
   });
 });
 
+describe("Time approvals", () => {
+  it.each(ALL_ROLES)("shows Time approvals to a reviewer (%s), after My timesheet", (role) => {
+    const nav = getNavItems(role, config, { reviewer: true });
+
+    expect(ids(nav.main)).toEqual([
+      "dashboard",
+      "timesheet",
+      "approvals",
+      "projects",
+      "insights",
+      "calendar",
+    ]);
+    expect(nav.main[2]).toMatchObject({ label: "Time approvals", href: "/approvals" });
+  });
+
+  it.each(ALL_ROLES)("hides Time approvals from %s without reviews to do", (role) => {
+    expect(ids(getAllNavItems(getNavItems(role, config)))).not.toContain("approvals");
+  });
+});
+
 describe("active menu item", () => {
   const items = getAllNavItems(config);
 
@@ -209,7 +220,8 @@ describe("active menu item", () => {
     ["/hr/employees/new", "employees"],
     ["/hr/employees/cm123abc", "employees"],
     ["/department/projects", "department-projects"],
-    ["/department/approvals", "approvals"],
+    ["/approvals", "approvals"],
+    ["/approvals/cm123abc", "approvals"],
   ])("%s highlights %s", (pathname, expected) => {
     expect(getActiveNavItemId(pathname, items)).toBe(expected);
   });

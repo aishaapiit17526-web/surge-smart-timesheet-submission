@@ -117,15 +117,17 @@ enum EntrySource {
 }
 
 model Department {
-  id          String            @id @default(cuid())
-  name        String            @unique
-  headId      String?           @unique
-  head        EmployeeProfile?  @relation("DepartmentHead", fields: [headId], references: [id])
-  members     EmployeeProfile[] @relation("DepartmentMembers")
-  projects    Project[]
-  createdAt   DateTime          @default(now())
+  id                      String                   @id @default(cuid())
+  name                    String                   @unique
+  headId                  String?                  @unique
+  head                    EmployeeProfile?         @relation("DepartmentHead", fields: [headId], references: [id])
+  members                 EmployeeProfile[]        @relation("DepartmentMembers")
+  projects                Project[]
+  createdAt               DateTime                 @default(now())
   // Calendar (back-relation only, no SQL change)
-  commitments Commitment[]
+  commitments             Commitment[]
+  // Timesheet approvals (back-relation only, no SQL change)
+  timesheetSeniorReviewer TimesheetSeniorReviewer?
 }
 
 // F2: created by HR before the employee ever signs in
@@ -171,27 +173,36 @@ model EmployeeProfile {
   calendarGrants          CalendarCompanyGrant[]  @relation("CalendarGrantEmployee")
   calendarGrantsGiven     CalendarCompanyGrant[]  @relation("CalendarGrantGrantedBy")
   calendarGrantsRevoked   CalendarCompanyGrant[]  @relation("CalendarGrantRevokedBy")
+
+  // Timesheet approvals (back-relations only, no SQL change)
+  timesheetReviews          TimesheetReview[]         @relation("TimesheetReviewer")
+  timesheetReviewsDecided   TimesheetReview[]         @relation("TimesheetReviewDecidedBy")
+  timesheetReturnsRequested TimesheetEntryReturn[]    @relation("TimesheetReturnRequestedBy")
+  seniorReviewerFor         TimesheetSeniorReviewer[] @relation("TimesheetSeniorReviewer")
+  seniorReviewersAssigned   TimesheetSeniorReviewer[] @relation("TimesheetSeniorReviewerAssignedBy")
 }
 
 // Client (Surge Global) project
 model Project {
-  id             String              @id @default(cuid())
-  code           String              @unique // short code, matched in Outlook meeting titles
-  name           String
-  clientName     String? // the client company the project is for
-  departmentId   String
-  department     Department          @relation(fields: [departmentId], references: [id])
-  managerId      String
-  manager        EmployeeProfile     @relation("ProjectManager", fields: [managerId], references: [id])
-  jiraProjectKey String? // the client's Jira project key
-  githubRepo     String? // the client's repo, "owner/name"
-  isActive       Boolean             @default(true)
-  createdAt      DateTime            @default(now())
-  assignments    ProjectAssignment[]
-  requests       ConnectorRequest[]
-  entries        TimesheetEntry[]
+  id               String              @id @default(cuid())
+  code             String              @unique // short code, matched in Outlook meeting titles
+  name             String
+  clientName       String? // the client company the project is for
+  departmentId     String
+  department       Department          @relation(fields: [departmentId], references: [id])
+  managerId        String
+  manager          EmployeeProfile     @relation("ProjectManager", fields: [managerId], references: [id])
+  jiraProjectKey   String? // the client's Jira project key
+  githubRepo       String? // the client's repo, "owner/name"
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  assignments      ProjectAssignment[]
+  requests         ConnectorRequest[]
+  entries          TimesheetEntry[]
   // Calendar (back-relation only, no SQL change)
-  commitments    Commitment[]
+  commitments      Commitment[]
+  // Timesheet approvals (back-relation only, no SQL change)
+  timesheetReviews TimesheetReview[]
 }
 
 // F3 creates the row; F4 sets projectRole
@@ -266,26 +277,34 @@ model Timesheet {
   updatedAt   DateTime         @updatedAt
   entries     TimesheetEntry[]
 
+  // Approvals: +1 on every submit and resubmit, so a decision made on an
+  // older version of the week is refused (lib/timesheet/approval-*.ts)
+  submissionVersion Int                    @default(0)
+  reviews           TimesheetReview[]
+  entryReturns      TimesheetEntryReturn[]
+
   @@unique([employeeId, weekStart])
 }
 
 model TimesheetEntry {
-  id           String      @id @default(cuid())
+  id           String                 @id @default(cuid())
   timesheetId  String
-  timesheet    Timesheet   @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  timesheet    Timesheet              @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
   projectId    String?
-  project      Project?    @relation(fields: [projectId], references: [id])
-    date         DateTime    @db.Date
-  startTime    String?     @db.VarChar(5) // "09:00" (24-hour), shown on the calendar
-  endTime      String?     @db.VarChar(5) // "12:30"
-  hours        Decimal?    @db.Decimal(4, 2)
-  title        String      @default("") // what the time was for, e.g. "EduTrack login page"
+  project      Project?               @relation(fields: [projectId], references: [id])
+  date         DateTime               @db.Date
+  startTime    String?                @db.VarChar(5) // "09:00" (24-hour), shown on the calendar
+  endTime      String?                @db.VarChar(5) // "12:30"
+  hours        Decimal?               @db.Decimal(4, 2)
+  title        String                 @default("") // what the time was for, e.g. "EduTrack login page"
   description  String // the note: optional for MANUAL entries (""), required for the others
-  source       EntrySource @default(MANUAL)
+  source       EntrySource            @default(MANUAL)
   sourceRef    String?
-  editedByUser Boolean     @default(false)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  editedByUser Boolean                @default(false)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  // Timesheet approvals (back-relation only, no SQL change)
+  returns      TimesheetEntryReturn[]
 
   @@unique([timesheetId, source, sourceRef])
 }
@@ -345,6 +364,12 @@ enum CalendarNotificationType {
   UPDATED
   CANCELLED
   REMOVED
+  // Timesheet approvals reuse this in-app notification store
+  TIMESHEET_SUBMITTED
+  TIMESHEET_REVIEW_ASSIGNED
+  TIMESHEET_CHANGES_REQUESTED
+  TIMESHEET_RESUBMITTED
+  TIMESHEET_APPROVED
 }
 
 // One shared record per commitment; people are linked via CommitmentParticipant.
@@ -458,6 +483,8 @@ model CalendarNotification {
   body         String                   @db.VarChar(1000)
   // Prevents duplicate delivery (e.g. "reminder:<occurrenceId>").
   dedupeKey    String?                  @unique
+  // Where the notification opens, e.g. "/approvals/<id>". Null = Calendar.
+  linkPath     String?                  @db.VarChar(300)
   readAt       DateTime?
   createdAt    DateTime                 @default(now())
 
@@ -477,4 +504,109 @@ model CalendarCompanyGrant {
   revokedAt   DateTime?
 
   @@index([employeeId, revokedAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TIMESHEET APPROVALS (additive). Routing rules: lib/timesheet/approval-*.ts
+// A submitted week gets one review step per scope: a project's hours, the
+// internal (non-project) hours, the consolidated final review, and an HR
+// exception review when a policy rule asks for one. History is in AuditLog
+// (entityType "Timesheet", actions TIMESHEET_*).
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum TimesheetReviewKind {
+  PROJECT
+  INTERNAL
+  FINAL
+  EXCEPTION
+}
+
+enum TimesheetReviewStatus {
+  WAITING // the final review, until the steps before it are approved
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+  SUPERSEDED // the scope left the week after a correction (kept for history)
+}
+
+enum TimesheetReviewerRole {
+  PROJECT_MANAGER
+  DEPARTMENT_HEAD
+  SENIOR_REVIEWER
+  HR
+}
+
+model TimesheetReview {
+  id                  String                 @id @default(cuid())
+  timesheetId         String
+  timesheet           Timesheet              @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  kind                TimesheetReviewKind
+  // "project:<projectId>", "internal", "final" or "hr": one step per scope
+  scopeKey            String                 @db.VarChar(80)
+  projectId           String?
+  project             Project?               @relation(fields: [projectId], references: [id])
+  // Null for an HR step (any active HR employee except the submitter), or
+  // when nobody can review it: then `issue` says why
+  reviewerId          String?
+  reviewer            EmployeeProfile?       @relation("TimesheetReviewer", fields: [reviewerId], references: [id])
+  reviewerRole        TimesheetReviewerRole
+  note                String?                @db.VarChar(300)
+  issue               String?                @db.VarChar(300)
+  status              TimesheetReviewStatus
+  // +1 on every change, so a stale or repeated decision is refused
+  version             Int                    @default(1)
+  // When it last became PENDING (the overdue clock)
+  activatedAt         DateTime?
+  decidedById         String?
+  decidedBy           EmployeeProfile?       @relation("TimesheetReviewDecidedBy", fields: [decidedById], references: [id])
+  decidedAt           DateTime?
+  comment             String?                @db.VarChar(2000)
+  // A hash of the scope's entries when approved. A resubmission reopens the
+  // step only if they changed.
+  approvedFingerprint String?                @db.VarChar(64)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  returns             TimesheetEntryReturn[]
+
+  @@unique([timesheetId, scopeKey])
+  @@index([reviewerId, status])
+  @@index([status, reviewerRole])
+}
+
+// An entry a reviewer sent back. While the week is in review, only entries
+// with an open return can be changed by the employee.
+model TimesheetEntryReturn {
+  id            String          @id @default(cuid())
+  reviewId      String
+  review        TimesheetReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  timesheetId   String
+  timesheet     Timesheet       @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  entryId       String?
+  entry         TimesheetEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+  reason        String          @db.VarChar(2000)
+  // The entry as it was when sent back, to show previous and updated values
+  previous      Json
+  requestedById String
+  requestedBy   EmployeeProfile @relation("TimesheetReturnRequestedBy", fields: [requestedById], references: [id])
+  requestedAt   DateTime        @default(now())
+  correctedAt   DateTime?
+  removedAt     DateTime?
+  // Set when the week is resubmitted: the entry is locked again
+  resolvedAt    DateTime?
+
+  @@index([timesheetId, resolvedAt])
+  @@index([entryId])
+}
+
+// Who reviews the timesheet of this department's head (rules 9 and 11).
+// Explicit configuration: nothing is granted automatically.
+model TimesheetSeniorReviewer {
+  id           String          @id @default(cuid())
+  departmentId String          @unique
+  department   Department      @relation(fields: [departmentId], references: [id])
+  reviewerId   String
+  reviewer     EmployeeProfile @relation("TimesheetSeniorReviewer", fields: [reviewerId], references: [id])
+  assignedById String
+  assignedBy   EmployeeProfile @relation("TimesheetSeniorReviewerAssignedBy", fields: [assignedById], references: [id])
+  assignedAt   DateTime        @default(now())
 }

@@ -10,6 +10,8 @@ export interface Note {
   title: string;
   body: string;
   commitmentId: string | null;
+  /** Set for non-Calendar notifications, e.g. timesheet approvals */
+  linkPath?: string | null;
   readAt: string | null;
   createdAt: string;
 }
@@ -211,7 +213,8 @@ export function NotificationBell({
             onPick={(n) => {
               if (!n.readAt) markRead([n.id]);
               setOpen(false);
-              if (n.commitmentId) onOpenCommitment(n.commitmentId);
+              if (n.linkPath) window.location.href = n.linkPath;
+              else if (n.commitmentId) onOpenCommitment(n.commitmentId);
             }}
           />
           <div style={{ padding: "8px 8px 2px" }}>
@@ -261,9 +264,11 @@ export function NotificationInbox() {
         method: "POST",
         json: { ids: [n.id] },
       }).catch(() => undefined);
-    window.location.href = n.commitmentId
-      ? `/calendar?commitment=${encodeURIComponent(n.commitmentId)}`
-      : "/calendar";
+    window.location.href = n.linkPath
+      ? n.linkPath
+      : n.commitmentId
+        ? `/calendar?commitment=${encodeURIComponent(n.commitmentId)}`
+        : "/calendar";
   };
 
   return (

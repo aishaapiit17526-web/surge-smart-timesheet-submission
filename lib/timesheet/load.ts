@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
+import { loadWeekApprovals } from "@/server/timesheet-approvals/queries";
 import {
   TIME_ZONE,
-  hasTimesheetApprover,
   localDateTime,
   weekStatusText,
   type TimeEntry,
@@ -25,21 +25,16 @@ function toLocalDate(date: Date | null): string | null {
  * Loads one employee's timesheets, newest first, in the shape the My
  * timesheet screen uses. This week always comes first: if nothing has been
  * logged yet there is no row in the database, so an empty draft is added.
- * Also says whether anyone approves this person's timesheets.
+ * Submitted weeks carry their review progress (server/timesheet-approvals).
  * Server only: it talks to the database.
  */
 export async function loadTimesheetWeeks(
   employeeId: string,
   currentWeekStart: string,
 ): Promise<{ weeks: TimesheetWeek[]; hasApprover: boolean }> {
-  const employee = await prisma.employeeProfile.findUniqueOrThrow({
-    where: { id: employeeId },
-    select: { department: { select: { headId: true } } },
-  });
-  const hasApprover = hasTimesheetApprover(
-    employeeId,
-    employee.department.headId,
-  );
+  // Every submitted week is routed to reviewers (or shows why it can't be),
+  // so everyone submits "for approval"
+  const hasApprover = true;
 
   const timesheets = await prisma.timesheet.findMany({
     where: {
@@ -49,10 +44,17 @@ export async function loadTimesheetWeeks(
     orderBy: { weekStart: "desc" },
     take: WEEKS_TO_SHOW,
     include: {
-      entries: { orderBy: [{ date: "asc" }, { startTime: "asc" }] },
+      entries: {
+        orderBy: [{ date: "asc" }, { startTime: "asc" }],
+        include: { project: { select: { name: true } } },
+      },
       decidedBy: { select: { fullName: true } },
     },
   });
+  const approvals = await loadWeekApprovals(
+    employeeId,
+    timesheets.filter((t) => t.status !== "DRAFT").map((t) => t.id),
+  );
 
   const weeks: TimesheetWeek[] = timesheets.map((timesheet) => {
     const weekStart = toDateString(timesheet.weekStart);
@@ -70,24 +72,34 @@ export async function loadTimesheetWeeks(
         title: entry.title,
         note: entry.description,
         source: entry.source,
+        projectId: entry.projectId,
+        projectName: entry.project?.name ?? null,
       });
     }
 
+    const approval = approvals.get(timesheet.id) ?? null;
+    const text = weekStatusText({
+      status: timesheet.status,
+      isCurrentWeek: weekStart === currentWeekStart,
+      hasApprover,
+      submittedOn: toLocalDate(timesheet.submittedAt),
+      decidedBy: timesheet.decidedBy?.fullName ?? null,
+      decidedOn: toLocalDate(timesheet.decidedAt),
+      comment: timesheet.comment,
+    });
     return {
       weekStart,
       status: timesheet.status,
-      ...weekStatusText({
-        status: timesheet.status,
-        isCurrentWeek: weekStart === currentWeekStart,
-        hasApprover,
-        submittedOn: toLocalDate(timesheet.submittedAt),
-        decidedBy: timesheet.decidedBy?.fullName ?? null,
-        decidedOn: toLocalDate(timesheet.decidedAt),
-        comment: timesheet.comment,
-      }),
+      ...text,
+      // While in review, the chip says where it is, e.g. "Partially approved"
+      statusLabel:
+        approval && timesheet.status === "SUBMITTED"
+          ? approval.label
+          : text.statusLabel,
       entries,
       // Outlook and Teams meetings come with the Outlook connector later
       meetings: [],
+      approval,
     };
   });
 
@@ -106,8 +118,26 @@ export async function loadTimesheetWeeks(
       }),
       entries: [],
       meetings: [],
+      approval: null,
     });
   }
 
   return { weeks, hasApprover };
+}
+
+/**
+ * Projects a person can log time to: active projects they are on the team
+ * of, or manage. Anything else is internal (non-project) work.
+ */
+export async function loadLoggableProjects(
+  employeeId: string,
+): Promise<{ id: string; name: string }[]> {
+  return prisma.project.findMany({
+    where: {
+      isActive: true,
+      OR: [{ managerId: employeeId }, { assignments: { some: { employeeId } } }],
+    },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
 }
