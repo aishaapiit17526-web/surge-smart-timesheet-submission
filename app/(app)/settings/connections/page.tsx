@@ -16,7 +16,7 @@ const JIRA_MESSAGES: Record<string, { text: string; good: boolean }> = {
   connected: { text: "Jira is connected.", good: true },
   cancelled: { text: "Jira wasn't connected: you cancelled.", good: false },
   "not-approved": {
-    text: "IT hasn't approved Jira for you yet. Ask your project manager to request it.",
+    text: "IT hasn't approved Jira for any of your projects yet. Your project manager can request it.",
     good: false,
   },
   "not-configured": {
@@ -100,7 +100,7 @@ export default async function ConnectionsPage({
               ? `Connected as ${account.externalName ?? "your Jira account"} since ${formatDate(account.connectedAt)}. Your Jira issues show as suggestions on My timesheet.`
               : approved
                 ? "Show your Jira issues as suggestions on My timesheet."
-                : "Waiting for IT to approve Jira for you. Your project manager can request it."}
+                : "Waiting for IT to approve Jira for one of your projects. Your project manager can request it."}
           </p>
         </div>
 

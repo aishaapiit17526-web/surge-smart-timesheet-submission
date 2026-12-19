@@ -1,6 +1,7 @@
 import { decryptToken, encryptToken } from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
 import {
+  approvedProjectKeys,
   jqlForWeek,
   toSuggestions,
   type JiraSuggestionsResult,
@@ -162,6 +163,10 @@ export async function loadJiraSuggestions(
 ): Promise<JiraSuggestionsResult> {
   if (!isJiraConfigured()) return { status: "off" };
 
+  // Only issues in projects IT has approved
+  const projectKeys = await approvedJiraProjectKeys(employeeId);
+  if (projectKeys.length === 0) return { status: "off" };
+
   const account = await prisma.connectorAccount.findUnique({
     where: { employeeId_connector: { employeeId, connector: "JIRA" } },
   });
@@ -179,7 +184,7 @@ export async function loadJiraSuggestions(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          jql: jqlForWeek(weekStart),
+          jql: jqlForWeek(weekStart, projectKeys),
           fields: ["summary", "status"],
           maxResults: MAX_SUGGESTIONS,
         }),
@@ -211,13 +216,32 @@ export async function loadJiraSuggestions(
   }
 }
 
-/** Has IT approved Jira for this person (on any project)? (F5 asks, F6 approves) */
+/**
+ * Jira project keys IT has approved (F5 asks, F6 approves) for the active
+ * projects this person is on, as their PM or as a team member.
+ */
+export async function approvedJiraProjectKeys(
+  employeeId: string,
+): Promise<string[]> {
+  const requests = await prisma.connectorRequest.findMany({
+    where: {
+      connector: "JIRA",
+      project: {
+        isActive: true,
+        OR: [
+          { managerId: employeeId },
+          { assignments: { some: { employeeId } } },
+        ],
+      },
+    },
+    select: { projectId: true, status: true, target: true, createdAt: true },
+  });
+  return approvedProjectKeys(requests);
+}
+
+/** Is Jira approved for at least one of this person's projects? */
 export async function hasApprovedJiraAccess(
   employeeId: string,
 ): Promise<boolean> {
-  const approved = await prisma.connectorRequest.findFirst({
-    where: { employeeId, connector: "JIRA", status: "APPROVED" },
-    select: { id: true },
-  });
-  return approved !== null;
+  return (await approvedJiraProjectKeys(employeeId)).length > 0;
 }

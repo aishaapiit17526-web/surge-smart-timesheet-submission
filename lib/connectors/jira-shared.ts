@@ -27,7 +27,10 @@ export interface JiraSuggestion {
 
 /** What My timesheet shows in its "From Jira" box */
 export type JiraSuggestionsResult =
-  /** The Jira app isn't set up in .env: the box is hidden */
+  /**
+   * The box is hidden: the Jira app isn't set up in .env, or IT hasn't
+   * approved Jira for any of this person's projects
+   */
   | { status: "off" }
   | { status: "not-connected" }
   | { status: "reconnect" }
@@ -57,14 +60,52 @@ export function buildJiraAuthorizeUrl(
   return `https://auth.atlassian.com/authorize?${params.toString()}`;
 }
 
+/** True for a Jira project key such as "EDU" (2 to 10 capitals or digits) */
+export function isJiraProjectKey(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Z][A-Z0-9]{1,9}$/.test(value);
+}
+
 /**
- * JQL for "my issues updated in this week": Monday 00:00 up to (not
- * including) next Monday. Dates come from our own week helpers, never from
- * the browser, so nothing can be injected into the query.
+ * The Jira project keys IT has approved for a person's projects. A project's
+ * connection is its latest Jira request (as on the project's Connections
+ * tab): approved means connected, so a later pending or rejected request
+ * doesn't count.
  */
-export function jqlForWeek(weekStart: string): string {
+export function approvedProjectKeys(
+  requests: readonly {
+    projectId: string;
+    status: string;
+    target: string;
+    createdAt: Date;
+  }[],
+): string[] {
+  const latest = new Map<string, (typeof requests)[number]>();
+  for (const request of requests) {
+    const current = latest.get(request.projectId);
+    if (!current || request.createdAt > current.createdAt) {
+      latest.set(request.projectId, request);
+    }
+  }
+  const keys = [...latest.values()]
+    .filter((request) => request.status === "APPROVED")
+    .map((request) => request.target)
+    .filter(isJiraProjectKey);
+  return [...new Set(keys)].sort();
+}
+
+/**
+ * JQL for "my issues in these projects, updated in this week": Monday 00:00
+ * up to (not including) next Monday. The keys are checked and the dates come
+ * from our own week helpers, never from the browser, so nothing can be
+ * injected into the query.
+ */
+export function jqlForWeek(weekStart: string, projectKeys: string[]): string {
   const nextMonday = addDays(weekStart, 7);
-  return `assignee = currentUser() AND updated >= "${weekStart}" AND updated < "${nextMonday}" ORDER BY updated DESC`;
+  const projects = projectKeys
+    .filter(isJiraProjectKey)
+    .map((key) => `"${key}"`)
+    .join(", ");
+  return `project in (${projects}) AND assignee = currentUser() AND updated >= "${weekStart}" AND updated < "${nextMonday}" ORDER BY updated DESC`;
 }
 
 /**

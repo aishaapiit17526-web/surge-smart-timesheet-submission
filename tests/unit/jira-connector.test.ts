@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   JIRA_SCOPES,
+  approvedProjectKeys,
   buildJiraAuthorizeUrl,
   isJiraIssueKey,
+  isJiraProjectKey,
   jiraRedirectUri,
   jiraSourceRef,
   jqlForWeek,
@@ -63,9 +65,53 @@ describe("Jira connector", () => {
   });
 
   it("asks Jira for my issues updated in the week", () => {
-    expect(jqlForWeek("2026-12-14")).toBe(
-      'assignee = currentUser() AND updated >= "2026-12-14" AND updated < "2026-12-21" ORDER BY updated DESC',
+    expect(jqlForWeek("2026-12-14", ["EDU", "FIT"])).toBe(
+      'project in ("EDU", "FIT") AND assignee = currentUser() AND updated >= "2026-12-14" AND updated < "2026-12-21" ORDER BY updated DESC',
     );
+  });
+
+  it("leaves anything that isn't a project key out of the query", () => {
+    expect(jqlForWeek("2026-12-14", ["EDU", 'X") OR (1=1'])).toContain(
+      'project in ("EDU")',
+    );
+    expect(isJiraProjectKey("EDU")).toBe(true);
+    expect(isJiraProjectKey("edu")).toBe(false);
+    expect(isJiraProjectKey("E")).toBe(false);
+  });
+
+  it("uses each project's latest Jira request", () => {
+    const day = (d: number) => new Date(2026, 11, d);
+    expect(
+      approvedProjectKeys([
+        // EDU: approved
+        {
+          projectId: "edu",
+          status: "APPROVED",
+          target: "EDU",
+          createdAt: day(1),
+        },
+        // FIT: approved, then a newer request is waiting, so not connected
+        {
+          projectId: "fit",
+          status: "APPROVED",
+          target: "FIT",
+          createdAt: day(2),
+        },
+        {
+          projectId: "fit",
+          status: "PENDING",
+          target: "FIT2",
+          createdAt: day(5),
+        },
+        // HR: rejected
+        {
+          projectId: "hr",
+          status: "REJECTED",
+          target: "HR",
+          createdAt: day(3),
+        },
+      ]),
+    ).toEqual(["EDU"]);
   });
 
   it("turns Jira issues into suggestions", () => {
