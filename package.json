@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "format": "prettier --write .",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "seed:calendar": "tsx prisma/seed-calendar.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
