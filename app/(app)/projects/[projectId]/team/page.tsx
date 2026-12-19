@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { InfoIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
+import { ProjectTabs } from "@/components/projects/project-tabs";
+import { getConnectionsAccess } from "@/lib/connectors";
 import { buildJiraBoardUrl } from "@/lib/jira";
 import { requireEmployee } from "@/lib/permissions";
 import {
@@ -30,6 +32,7 @@ export const instant = false;
  * - The project's PM: sets each member's project role
  * - Team members: read-only
  * - Anyone else is sent to /dashboard
+ * The PM and the Department Head also get the Connections tab.
  */
 export default async function ProjectTeamPage({
   params,
@@ -45,6 +48,11 @@ export default async function ProjectTeamPage({
 
   const permissions = getTeamPermissions(viewer, team);
   if (!permissions.canView) redirect("/dashboard");
+
+  const showTabs = getConnectionsAccess(viewer, {
+    departmentId: team.departmentId,
+    managerId: team.manager.id,
+  }).canView;
 
   const candidates = permissions.canAddRemove
     ? await listAddPeopleCandidates(team)
@@ -86,6 +94,14 @@ export default async function ProjectTeamPage({
         team={team}
         boardUrl={buildJiraBoardUrl(team.jiraProjectKey)}
       />
+
+      {showTabs && (
+        <ProjectTabs
+          projectId={team.id}
+          current="team"
+          teamCount={team.members.length}
+        />
+      )}
 
       {missingRoles && (
         <div

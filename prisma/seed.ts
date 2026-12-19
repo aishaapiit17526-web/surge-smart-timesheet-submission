@@ -1,8 +1,10 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import {
+  ConnectorType,
   EmploymentType,
   PrismaClient,
+  RequestStatus,
   SystemRole,
 } from "../generated/prisma/client";
 import {
@@ -34,8 +36,8 @@ const LOGIN_EMAILS = {
   projectManager: "pm.login@example.com",
 } as const;
 
-// Safe to run many times: every write is an upsert on a unique field, and
-// nothing is ever deleted.
+// Safe to run many times: every row is found by a unique field first, then
+// updated or left as it is, and nothing is ever deleted.
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
@@ -164,14 +166,14 @@ const EMPLOYEES: {
     systemRole: SystemRole.EMPLOYEE,
     email: "ishara.gunawardena@example.com",
   },
-  // Approves or rejects connector requests (F6)
+  // IT admin: approves or rejects project managers' connector requests (F6)
   {
     employeeNo: "SG-014",
-    fullName: "Nuwan Bandara",
-    jobTitle: "IT Administrator",
+    fullName: "Imran Hashim",
+    jobTitle: "System Administrator",
     department: "IT Operations",
     systemRole: SystemRole.IT_ADMIN,
-    email: "nuwan.bandara@example.com",
+    email: "imran.hashim@example.com",
   },
 ];
 
@@ -207,18 +209,79 @@ const PROJECTS: {
   },
 ];
 
-// ---------------------------------------------------------------------------
-// APPROVED JIRA ACCESS, so these people can connect Jira on Settings ->
-// Connections. Requested by the project's PM (F5), approved by IT (F6).
-// ---------------------------------------------------------------------------
-const IT_ADMIN = "SG-014";
-const JIRA_ACCESS: { projectCode: string; employeeNo: string }[] = [
-  { projectCode: "EDU", employeeNo: "SG-006" },
-  { projectCode: "EDU", employeeNo: "SG-007" },
-  { projectCode: "EDU", employeeNo: "SG-008" },
-  { projectCode: "FIT", employeeNo: "SG-009" },
-  { projectCode: "FIT", employeeNo: "SG-010" },
+// Sample connector requests (F5/F6): a PM asks IT for read-only access to
+// the project's Jira project or GitHub repository. Fixed ids, so running the
+// seed again finds them. Times are hours before the seed runs.
+const CONNECTOR_REQUESTS: {
+  id: string;
+  projectCode: string;
+  connector: ConnectorType;
+  target: string;
+  reason: string;
+  status: RequestStatus;
+  hoursAgo: number;
+  decided?: { hoursAgo: number; rejectionReason?: string };
+}[] = [
+  {
+    id: "seed-connector-edu-jira",
+    projectCode: "EDU",
+    connector: ConnectorType.JIRA,
+    target: "EDU",
+    reason:
+      "So the tickets the team moves in EDU can be added to their timesheets instead of being typed in by hand.",
+    status: RequestStatus.APPROVED,
+    hoursAgo: 24 * 9 + 3,
+    decided: { hoursAgo: 24 * 9 },
+  },
+  {
+    id: "seed-connector-edu-github-rejected",
+    projectCode: "EDU",
+    connector: ConnectorType.GITHUB,
+    target: "surge-demo/edutrack-web",
+    reason:
+      "So the team's pull requests can be added to their timesheets instead of being typed in by hand.",
+    status: RequestStatus.REJECTED,
+    hoursAgo: 24 * 5 + 2,
+    decided: {
+      hoursAgo: 24 * 5,
+      rejectionReason:
+        "This repository belongs to the client. Ask Brightpath Academy to add Surge's GitHub app first, then request again.",
+    },
+  },
+  {
+    id: "seed-connector-edu-github",
+    projectCode: "EDU",
+    connector: ConnectorType.GITHUB,
+    target: "surge-demo/edutrack-web",
+    reason:
+      "Brightpath Academy has added Surge's GitHub app now, so the team's pull requests can be added to their timesheets.",
+    status: RequestStatus.PENDING,
+    hoursAgo: 2,
+  },
+  {
+    id: "seed-connector-fit-jira",
+    projectCode: "FIT",
+    connector: ConnectorType.JIRA,
+    target: "FIT",
+    reason:
+      "So the team's worklogs on FIT tickets can be added to their timesheets without copying them across.",
+    status: RequestStatus.PENDING,
+    hoursAgo: 26,
+  },
+  {
+    id: "seed-connector-fit-github",
+    projectCode: "FIT",
+    connector: ConnectorType.GITHUB,
+    target: "surge-demo/fitpulse-app",
+    reason:
+      "So pull requests on the FitPulse app can be added to the team's timesheets.",
+    status: RequestStatus.PENDING,
+    hoursAgo: 50,
+  },
 ];
+
+/** The IT admin who decides the sample connector requests */
+const CONNECTOR_REVIEWER_NO = "SG-014";
 
 // Project code -> its sample team members (besides the PM, who is always on
 // the team as "Project Manager"). A null role shows as "Role not set".
@@ -800,37 +863,7 @@ async function main() {
     teamMembers += created.count;
   }
 
-  // 6. Approved Jira access. Only added when this person has no Jira request
-  //    for the project yet, so requests made in the app are never touched.
-  let jiraApprovals = 0;
-  for (const access of JIRA_ACCESS) {
-    const project = PROJECTS.find((p) => p.code === access.projectCode)!;
-    const existing = await prisma.connectorRequest.findFirst({
-      where: {
-        employeeId: employeeIds[access.employeeNo],
-        projectId: projectIds[access.projectCode],
-        connector: "JIRA",
-      },
-      select: { id: true },
-    });
-    if (existing) continue;
-
-    await prisma.connectorRequest.create({
-      data: {
-        employeeId: employeeIds[access.employeeNo],
-        projectId: projectIds[access.projectCode],
-        connector: "JIRA",
-        reason: "Log time against the project's Jira issues.",
-        status: "APPROVED",
-        requestedById: employeeIds[project.managerEmployeeNo],
-        decidedById: employeeIds[IT_ADMIN],
-        decidedAt: new Date(),
-      },
-    });
-    jiraApprovals++;
-  }
-
-  // 7. Sample timesheets (unique by employee + week). A week that already
+  // 6. Sample timesheets (unique by employee + week). A week that already
   //    exists is left as it is, and entries are only added to an empty
   //    week, so time added in the app is never touched.
   const { today } = localDateTime(TIME_ZONE, new Date());
@@ -894,8 +927,58 @@ async function main() {
     }
   }
 
+  // 7. Sample connector requests. Only added once: a request that is already
+  //    there (even if it was approved or rejected in the app since) is left
+  //    as it is, and a waiting one is skipped if the project already has a
+  //    request for that tool waiting (only one can wait at a time).
+  let connectorRequests = 0;
+  const seededAt = Date.now();
+  const hoursAgo = (hours: number) => new Date(seededAt - hours * 3_600_000);
+  for (const sample of CONNECTOR_REQUESTS) {
+    const exists = await prisma.connectorRequest.findUnique({
+      where: { id: sample.id },
+      select: { id: true },
+    });
+    if (exists) continue;
+
+    const projectId = projectIds[sample.projectCode];
+    if (sample.status === RequestStatus.PENDING) {
+      const waiting = await prisma.connectorRequest.findFirst({
+        where: {
+          projectId,
+          connector: sample.connector,
+          status: RequestStatus.PENDING,
+        },
+        select: { id: true },
+      });
+      if (waiting) continue;
+    }
+
+    const project = PROJECTS.find((p) => p.code === sample.projectCode)!;
+    const managerId = employeeIds[project.managerEmployeeNo];
+    await prisma.connectorRequest.create({
+      data: {
+        id: sample.id,
+        projectId,
+        connector: sample.connector,
+        target: sample.target,
+        reason: sample.reason,
+        status: sample.status,
+        // A project request is for the PM who asked for it
+        employeeId: managerId,
+        requestedById: managerId,
+        createdAt: hoursAgo(sample.hoursAgo),
+        updatedAt: hoursAgo(sample.decided?.hoursAgo ?? sample.hoursAgo),
+        decidedById: sample.decided ? employeeIds[CONNECTOR_REVIEWER_NO] : null,
+        decidedAt: sample.decided ? hoursAgo(sample.decided.hoursAgo) : null,
+        rejectionReason: sample.decided?.rejectionReason ?? null,
+      },
+    });
+    connectorRequests++;
+  }
+
   console.log(
-    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${jiraApprovals} new Jira approvals, ${timesheetCount} sample timesheets.`,
+    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${timesheetCount} sample timesheets, ${connectorRequests} new connector requests.`,
   );
 }
 

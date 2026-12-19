@@ -25,6 +25,8 @@ import {
 /** The team page, both project lists and their counts show the change */
 function refreshProjectPages(projectId: string) {
   revalidatePath(`/projects/${projectId}/team`);
+  // The Connections tab shows the same project details
+  revalidatePath(`/projects/${projectId}/connections`);
   revalidatePath("/projects");
   revalidatePath("/department/projects");
 }

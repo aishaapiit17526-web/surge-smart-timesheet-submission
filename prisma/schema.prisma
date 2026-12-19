@@ -4,8 +4,11 @@
 // Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider        = "prisma-client"
+  output          = "../generated/prisma"
+  // For ConnectorRequest's partial unique index (one PENDING request per
+  // project per connector)
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -210,14 +213,21 @@ model ProjectAssignment {
   @@unique([projectId, employeeId])
 }
 
-// F5 creates it (PENDING); F6 approves or rejects it
+// F5: a project's PM asks IT for read-only access to the project's Jira
+// project or GitHub repository (PENDING). F6: IT approves or rejects it.
+// A project's connection is its latest request per connector (APPROVED =
+// connected). No tokens or credentials are stored here; real access is F7.
 model ConnectorRequest {
   id              String           @id @default(cuid())
+  // Who the request is for. For project requests (F5) this is the PM who
+  // asked, the same person as requestedById.
   employeeId      String
   employee        EmployeeProfile  @relation("RequestFor", fields: [employeeId], references: [id])
   projectId       String
   project         Project          @relation(fields: [projectId], references: [id])
   connector       ConnectorType
+  // Jira project key ("EDU") or GitHub repository ("owner/repo")
+  target          String
   reason          String
   status          RequestStatus    @default(PENDING)
   requestedById   String
@@ -227,8 +237,14 @@ model ConnectorRequest {
   decidedAt       DateTime?
   rejectionReason String?
   createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @default(now()) @updatedAt
 
-  @@index([status])
+  // Only one PENDING request per project per connector. The database checks
+  // PENDING rows only, so never look a request up by `projectId_connector`
+  // (the client offers it, but it isn't unique across all requests).
+  @@unique([projectId, connector], where: raw("status = 'PENDING'"), map: "ConnectorRequest_one_pending_per_connector")
+  @@index([projectId, connector])
+  @@index([status, createdAt])
 }
 
 // Created when an employee connects an approved tool; tokens stored encrypted

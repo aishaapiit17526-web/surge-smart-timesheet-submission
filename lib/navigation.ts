@@ -5,9 +5,8 @@ import type { SystemRole } from "@/generated/prisma/enums";
  * and passed from the server layout to the client sidebar.
  *
  * Role-only pages go in `sections` ("Department" for Department Heads,
- * "People" for HR), with a `roles` list on each item. A section with no
- * visible items is left out. More sections (e.g. for IT) can be added the
- * same way; the sidebar doesn't change.
+ * "People" for HR, "Admin" for IT admins), with a `roles` list on each
+ * item. A section with no visible items is left out.
  */
 
 export type NavIconName =
@@ -18,6 +17,7 @@ export type NavIconName =
   | "calendar"
   | "people"
   | "approvals"
+  | "requests"
   | "settings"
   | "help";
 
@@ -53,7 +53,7 @@ export interface NavConfig {
   footer: NavItem[];
 }
 
-/** Item id -> number shown in a red badge. No counts are passed yet. */
+/** Item id -> number shown in a red badge (hidden at 0) */
 export type NavCounts = Partial<Record<string, number>>;
 
 export function buildNavConfig(
@@ -129,6 +129,20 @@ export function buildNavConfig(
             href: "/hr/employees",
             icon: "people",
             roles: ["HR"],
+          },
+        ],
+      },
+      {
+        id: "admin",
+        label: "Admin",
+        items: [
+          {
+            // F6: approve or reject project managers' Jira and GitHub requests
+            id: "connector-requests",
+            label: "Connector requests",
+            href: "/admin/connector-requests",
+            icon: "requests",
+            roles: ["IT_ADMIN"],
           },
         ],
       },
