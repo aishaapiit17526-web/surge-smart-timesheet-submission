@@ -15,6 +15,7 @@ const NOT_HR = ALL_ROLES.filter((role) => role !== SystemRole.HR);
 const NOT_DEPARTMENT_HEAD = ALL_ROLES.filter(
   (role) => role !== SystemRole.DEPARTMENT_HEAD,
 );
+const NOT_IT_ADMIN = ALL_ROLES.filter((role) => role !== SystemRole.IT_ADMIN);
 const config = buildNavConfig("it-support@example.com");
 const ids = (items: NavItem[]) => items.map((item) => item.id);
 const sectionIds = (nav: NavConfig) =>
@@ -192,6 +193,44 @@ describe("Department section", () => {
 
   it("shows no sections at all to employees", () => {
     expect(getNavItems(SystemRole.EMPLOYEE, config).sections).toEqual([]);
+  });
+});
+
+describe("Admin section", () => {
+  it("shows Admin > Connector requests to IT admins", () => {
+    const nav = getNavItems(SystemRole.IT_ADMIN, config);
+
+    expect(sectionIds(nav)).toEqual(["admin"]);
+    expect(nav.sections[0].label).toBe("Admin");
+    expect(nav.sections[0].items).toEqual([
+      expect.objectContaining({
+        id: "connector-requests",
+        label: "Connector requests",
+        href: "/admin/connector-requests",
+      }),
+    ]);
+  });
+
+  it("keeps the IT admin's normal menu", () => {
+    const nav = getNavItems(SystemRole.IT_ADMIN, config);
+
+    expect(ids(nav.main)).toContain("projects");
+    expect(ids(nav.footer)).toEqual(["settings", "help"]);
+  });
+
+  it.each(NOT_IT_ADMIN)("hides the whole Admin section from %s", (role) => {
+    const nav = getNavItems(role, config);
+
+    expect(sectionIds(nav)).not.toContain("admin");
+    expect(ids(getAllNavItems(nav))).not.toContain("connector-requests");
+  });
+
+  it("highlights Connector requests on its page, whatever the tab", () => {
+    const items = getAllNavItems(getNavItems(SystemRole.IT_ADMIN, config));
+
+    expect(getActiveNavItemId("/admin/connector-requests", items)).toBe(
+      "connector-requests",
+    );
   });
 });
 

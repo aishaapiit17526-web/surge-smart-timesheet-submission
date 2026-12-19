@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { AppBackground } from "@/components/layout/app-background";
 import { AppSidebar } from "@/components/layout/app-sidebar";
+import { canReviewConnectorRequests } from "@/lib/connectors";
 import { getNavItems } from "@/lib/navigation";
 import { getSession, requireEmployee } from "@/lib/permissions";
 import { unreadCalendarCount } from "@/server/calendar/queries";
+import { countPendingConnectorRequests } from "@/server/connectors";
 
 // Who is signed in decides what this layout shows, so there is no useful
 // static version to prerender. Navigations into it wait for the server.
@@ -25,8 +27,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     jobTitle: employee.jobTitle,
     email: session?.user.email ?? employee.email,
   };
-  // Unread Calendar notifications on the existing Calendar item (never throws).
-  const counts = { calendar: await unreadCalendarCount(employee.id) };
+  // Unread Calendar notifications on the existing Calendar item (never
+  // throws), and for IT admins the connector requests waiting for them.
+  const [calendar, connectorRequests] = await Promise.all([
+    unreadCalendarCount(employee.id),
+    canReviewConnectorRequests(employee.systemRole)
+      ? countPendingConnectorRequests()
+      : 0,
+  ]);
+  const counts = { calendar, "connector-requests": connectorRequests };
 
   return (
     <>
