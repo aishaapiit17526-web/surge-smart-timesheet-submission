@@ -28,6 +28,12 @@ export interface NavItem {
   icon: NavIconName;
   /** Roles that can see this item. Missing or empty means everyone. */
   roles?: readonly SystemRole[];
+  /**
+   * Shown only to people with this capability, worked out from records
+   * rather than job titles (e.g. "reviewer": manages a project, heads a
+   * department, is a senior reviewer, or has reviews assigned).
+   */
+  requires?: "reviewer";
   /** Leaves the app (for example a mailto: link), so it is never "current". */
   external?: boolean;
   /**
@@ -76,6 +82,15 @@ export function buildNavConfig(
         icon: "timesheet",
       },
       {
+        // One inbox for every reviewer: PMs, Department Heads, senior
+        // reviewers and HR (policy exceptions)
+        id: "approvals",
+        label: "Time approvals",
+        href: "/approvals",
+        icon: "approvals",
+        requires: "reviewer",
+      },
+      {
         id: "projects",
         label: "My projects",
         href: "/projects",
@@ -108,14 +123,6 @@ export function buildNavConfig(
             // A Department Head reaches project team pages from here, so
             // those stay under Department > Projects rather than My projects
             alsoActiveFor: ["/projects/"],
-          },
-          {
-            // Placeholder page until timesheet approvals are built (F8)
-            id: "approvals",
-            label: "Approvals",
-            href: "/department/approvals",
-            icon: "approvals",
-            roles: ["DEPARTMENT_HEAD"],
           },
         ],
       },
@@ -170,15 +177,20 @@ export function buildNavConfig(
   };
 }
 
-function isVisibleTo(item: NavItem, role: SystemRole): boolean {
-  return !item.roles || item.roles.length === 0 || item.roles.includes(role);
+/** What a person can do beyond their role, from records */
+export interface NavCapabilities {
+  reviewer?: boolean;
 }
 
 /** The menu a person with this role sees, in display order. */
 export function getNavItems(
   role: SystemRole,
   config: NavConfig = buildNavConfig(),
+  capabilities: NavCapabilities = {},
 ): NavConfig {
+  const isVisibleTo = (item: NavItem, itemRole: SystemRole) =>
+    (!item.roles || item.roles.length === 0 || item.roles.includes(itemRole)) &&
+    (!item.requires || capabilities[item.requires] === true);
   return {
     main: config.main.filter((item) => isVisibleTo(item, role)),
     sections: config.sections

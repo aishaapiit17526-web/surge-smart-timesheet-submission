@@ -137,7 +137,11 @@ export function WeekDropdown({
         </span>
 
         <span className="text-sub w-[64px] text-right text-xs">
-          {editable ? "Can edit" : "Read only"}
+          {editable
+            ? "Can edit"
+            : week.approval?.canResubmit
+              ? "Fix entries"
+              : "Read only"}
         </span>
 
         {/* Arrow that points down when closed and up when open */}

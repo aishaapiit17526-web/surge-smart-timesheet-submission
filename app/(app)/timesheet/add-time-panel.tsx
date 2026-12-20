@@ -1,4 +1,6 @@
 import { useId, type FormEvent } from "react";
+import { Select } from "@/components/ui/select";
+import { INTERNAL_OPTION, projectOptions } from "./approval-progress";
 import {
   canLogTime,
   dateParts,
@@ -19,6 +21,8 @@ interface AddTimePanelProps {
   days: string[];
   today: string;
   entries: TimeEntry[];
+  /** The person's active projects; the time goes to its reviewer */
+  projects: { id: string; name: string }[];
   draft: NewEntryInput;
   error: string | null;
   /** True while the entry is being saved */
@@ -40,6 +44,7 @@ export function AddTimePanel({
   days,
   today,
   entries,
+  projects,
   draft,
   error,
   saving,
@@ -148,6 +153,30 @@ export function AddTimePanel({
           Duration:{" "}
           <b className="text-ink font-semibold">{formatHours(duration)}</b>
         </p>
+
+        {projects.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span id={`${id}-project`} className={LABEL_CLASS}>
+              Project
+            </span>
+            <Select
+              aria-labelledby={`${id}-project`}
+              placeholder="Choose a project"
+              value={
+                draft.projectId === undefined
+                  ? ""
+                  : (draft.projectId ?? INTERNAL_OPTION)
+              }
+              onValueChange={(value) =>
+                set("projectId", value === INTERNAL_OPTION ? null : value)
+              }
+              options={projectOptions(projects)}
+            />
+            <span className="text-sub text-[11px]">
+              Decides who approves this time
+            </span>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-title`} className={LABEL_CLASS}>

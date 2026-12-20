@@ -17,6 +17,7 @@ import {
 } from "@/lib/timesheet/week";
 import { addTimeEntry, submitTimesheet } from "./actions";
 import { AddTimePanel, ReadOnlyPanel } from "./add-time-panel";
+import { ApprovalProgress, CorrectionsPanel } from "./approval-progress";
 import { WeekCalendar } from "./week-calendar";
 import { WeekSummary } from "./week-summary";
 
@@ -31,12 +32,15 @@ export function WeekView({
   today,
   now,
   hasApprover,
+  projects,
 }: {
   week: TimesheetWeek;
   today: string;
   now: string;
-  /** False for Department Heads and HR: nobody approves their timesheets */
+  /** False when nobody approves this person's timesheets */
   hasApprover: boolean;
+  /** Active projects the person can log time to */
+  projects: { id: string; name: string }[];
 }) {
   const days = weekDates(week.weekStart);
   const editable = isWeekEditable(week.status);
@@ -50,6 +54,13 @@ export function WeekView({
     title: "",
     note: "",
     source: "MANUAL",
+    // With one project it's chosen already; otherwise the person picks
+    projectId:
+      projects.length === 1
+        ? projects[0].id
+        : projects.length === 0
+          ? null
+          : undefined,
   });
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -98,6 +109,11 @@ export function WeekView({
     const problem = checkNewEntry(draft, today);
     if (problem) {
       setError(problem);
+      return;
+    }
+    // The project decides who approves the time, so it is never guessed
+    if (draft.projectId === undefined) {
+      setError("Choose a project, or Internal work.");
       return;
     }
 
@@ -171,6 +187,8 @@ export function WeekView({
         statusLabel={week.statusLabel}
       />
 
+      {week.approval && <ApprovalProgress approval={week.approval} />}
+
       <div className="desktop:grid-cols-[minmax(0,1fr)_300px] grid gap-[22px]">
         <WeekCalendar
           days={days}
@@ -188,11 +206,20 @@ export function WeekView({
             days={days}
             today={today}
             entries={week.entries}
+            projects={projects}
             draft={draft}
             error={error}
             saving={saving}
             onChange={changeDraft}
             onAdd={addEntry}
+          />
+        ) : week.approval?.canResubmit ? (
+          <CorrectionsPanel
+            approval={week.approval}
+            entries={week.entries}
+            projects={projects}
+            days={days}
+            today={today}
           />
         ) : (
           <ReadOnlyPanel
