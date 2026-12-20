@@ -17,8 +17,12 @@ interface TimesheetScreenProps {
   now: string;
   /** This week and older weeks, newest first, loaded from the database */
   weeks: TimesheetWeek[];
-  /** False for Department Heads and HR: nobody approves their timesheets */
+  /** False when nobody approves this person's timesheets */
   hasApprover: boolean;
+  /** Active projects the person can log time to */
+  projects: { id: string; name: string }[];
+  /** A week to open as well, e.g. from a notification (?week=) */
+  openWeek?: string | null;
   /** Jira issues for this week, shown under the form */
   jira: JiraSuggestionsResult;
 }
@@ -35,10 +39,16 @@ export function TimesheetScreen({
   now,
   weeks,
   hasApprover,
+  projects,
+  openWeek,
   jira,
 }: TimesheetScreenProps) {
   // weekStart of every open week
-  const [openWeeks, setOpenWeeks] = useState<string[]>([currentWeekStart]);
+  const [openWeeks, setOpenWeeks] = useState<string[]>(
+    openWeek && openWeek !== currentWeekStart
+      ? [currentWeekStart, openWeek]
+      : [currentWeekStart],
+  );
 
   const currentWeek =
     weeks.find((week) => week.weekStart === currentWeekStart) ?? weeks[0];
@@ -74,6 +84,7 @@ export function TimesheetScreen({
         today={today}
         now={now}
         hasApprover={hasApprover}
+        projects={projects}
         // Jira is only asked about this week
         jira={week.weekStart === currentWeekStart ? jira : undefined}
       />

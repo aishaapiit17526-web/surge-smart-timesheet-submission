@@ -604,6 +604,7 @@ export async function listNotifications(
         title: true,
         body: true,
         commitmentId: true,
+        linkPath: true,
         readAt: true,
         createdAt: true,
       },

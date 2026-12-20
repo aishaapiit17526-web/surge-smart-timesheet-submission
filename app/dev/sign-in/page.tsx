@@ -5,7 +5,7 @@ import { AppBackground } from "@/components/layout/app-background";
 import type { SystemRole } from "@/generated/prisma/enums";
 import { isDevLoginEnabled } from "@/lib/dev-login";
 import { prisma } from "@/lib/prisma";
-import { signInAsEmployee } from "./actions";
+import { AccountPicker, type DevAccount } from "./account-picker";
 
 export const metadata: Metadata = {
   title: "Dev sign-in",
@@ -30,7 +30,7 @@ export default function DevSignInPage() {
   return (
     <>
       <AppBackground />
-      <main className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-5 py-12">
+      <main className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 px-5 py-12">
         <header className="flex flex-col gap-2">
           <h1 className="font-heading text-ink m-0 text-[34px] leading-[1.15] font-semibold">
             Dev sign-in
@@ -61,42 +61,65 @@ async function EmployeeList() {
       jobTitle: true,
       systemRole: true,
       department: { select: { name: true } },
+      headOf: { select: { name: true } },
+      seniorReviewerFor: { select: { department: { select: { name: true } } } },
+      managedProjects: { where: { isActive: true }, select: { code: true, name: true } },
+      assignments: {
+        where: { project: { isActive: true } },
+        select: {
+          projectRole: true,
+          project: { select: { code: true, name: true, managerId: true } },
+        },
+      },
     },
   });
 
   if (employees.length === 0) {
     return (
       <p className="text-body m-0">
-        No active employees yet. Run <code>npx prisma db seed</code> first.
+        No active employees yet. Run <code>npx prisma db seed</code> first
+        (and <code>npm run seed:demo -- --apply</code> for the full demo).
       </p>
     );
   }
 
-  return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      {employees.map((employee) => (
-        <li
-          key={employee.id}
-          className="glass flex flex-wrap items-center justify-between gap-4 rounded-[22px] px-6 py-4"
-        >
-          <div className="flex min-w-0 flex-col">
-            <span className="text-ink font-medium">{employee.fullName}</span>
-            <span className="text-sub text-sm">
-              {employee.jobTitle} · {employee.department.name} ·{" "}
-              {ROLE_LABELS[employee.systemRole]} · {employee.employeeNo}
-            </span>
-          </div>
-          <form action={signInAsEmployee}>
-            <input type="hidden" name="employeeId" value={employee.id} />
-            <button
-              type="submit"
-              className="focus-ring lift bg-brand-strong inline-flex h-11 items-center rounded-full px-5 text-sm font-medium text-white"
-            >
-              Sign in<span className="sr-only"> as {employee.fullName}</span>
-            </button>
-          </form>
-        </li>
-      ))}
-    </ul>
-  );
+  // What each person can show in a demo, from records (not job titles)
+  const accounts: DevAccount[] = employees.map((e) => {
+    const reviews = e.seniorReviewerFor.length;
+    const responsibilities = [
+      ...(reviews > 0
+        ? [`Senior reviewer for ${reviews === 1 ? "1 Department Head" : `${reviews} Department Heads`}`]
+        : []),
+      ...(e.headOf ? [`Head of ${e.headOf.name}`] : []),
+      ...e.managedProjects.map((p) => `PM: ${p.name}`),
+      ...e.assignments
+        .filter((a) => a.project.managerId !== e.id)
+        .map((a) => `${a.project.name}${a.projectRole ? ` (${a.projectRole})` : ""}`),
+    ];
+    const group =
+      reviews > 0
+        ? "Senior management"
+        : e.headOf
+          ? "Department Heads"
+          : e.systemRole === "HR"
+            ? "Human Resources"
+            : e.systemRole === "IT_ADMIN"
+              ? "System administration"
+              : e.managedProjects.length > 0
+                ? "Project Managers"
+                : "Employees";
+    return {
+      id: e.id,
+      employeeNo: e.employeeNo,
+      fullName: e.fullName,
+      jobTitle: e.jobTitle,
+      department: e.department.name,
+      role: e.systemRole,
+      roleLabel: ROLE_LABELS[e.systemRole],
+      group,
+      responsibilities,
+    };
+  });
+
+  return <AccountPicker accounts={accounts} roles={ROLE_LABELS} />;
 }

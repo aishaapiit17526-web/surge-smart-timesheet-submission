@@ -7,6 +7,8 @@
  * same day for everyone.
  */
 
+import type { WeekApproval } from "@/server/timesheet-approvals/queries";
+
 /** Everyone at Surge works in Sri Lanka time */
 export const TIME_ZONE = "Asia/Colombo";
 
@@ -39,6 +41,9 @@ export interface TimeEntry {
   /** Extra details. Optional for MANUAL entries, required for the others. */
   note: string;
   source: EntrySource;
+  /** The project the time was for; null or missing = internal work */
+  projectId?: string | null;
+  projectName?: string | null;
 }
 
 /** A meeting from Outlook or Teams that isn't in the time report yet */
@@ -66,6 +71,8 @@ export interface TimesheetWeek {
   decisionNote: string;
   entries: TimeEntry[];
   meetings: CalendarMeeting[];
+  /** Review progress once submitted (server/timesheet-approvals) */
+  approval?: WeekApproval | null;
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -474,6 +481,8 @@ export interface NewEntryInput {
   title: string;
   note: string;
   source: EntrySource;
+  /** One of the person's projects, or null/missing for internal work */
+  projectId?: string | null;
   /** For time from a Jira issue: its key, e.g. "EDU-12" */
   issueKey?: string;
 }
