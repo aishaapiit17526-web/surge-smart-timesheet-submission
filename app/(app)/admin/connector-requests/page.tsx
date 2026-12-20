@@ -15,6 +15,7 @@ import {
   listConnectorRequests,
   type ConnectorRequestRow,
 } from "@/server/connectors";
+import { CompanyJira } from "./company-jira";
 import { RequestList, type RequestCardData } from "./request-list";
 
 export const metadata: Metadata = { title: "Connector requests" };
@@ -32,7 +33,10 @@ export default async function ConnectorRequestsPage({
   searchParams,
 }: PageProps<"/admin/connector-requests">) {
   await requireRole(SystemRole.IT_ADMIN);
-  const status = parseStatusParam((await searchParams).status);
+  const params = await searchParams;
+  const status = parseStatusParam(params.status);
+  // After connecting the company Jira: ?jira=connected, cancelled, ...
+  const jiraResult = typeof params.jira === "string" ? params.jira : undefined;
 
   const [rows, counts] = await Promise.all([
     listConnectorRequests(status),
@@ -47,6 +51,8 @@ export default async function ConnectorRequestsPage({
         title="Connector requests"
         description="Approve or reject requests to connect project tools. Approved connections are read-only."
       />
+
+      <CompanyJira result={jiraResult} />
 
       <TabLinks
         label="Request status"

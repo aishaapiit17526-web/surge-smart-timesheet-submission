@@ -4,9 +4,18 @@ import { addDays } from "@/lib/timesheet/week";
  * The parts of the Jira connector that need no secrets and no database, so
  * they are safe to import anywhere (and easy to test). The server-only parts
  * are in jira.ts.
+ *
+ * IT connects one company Jira account (Admin > Connector requests) and
+ * switches Jira on per person (Admin > Jira access). Each employee's
+ * suggestions come from that connection: the issues assigned to the Jira
+ * user with their work email, in the approved projects IT switched on for
+ * them.
  */
 
-/** read:jira-work reads issues; offline_access gives a refresh token */
+/**
+ * read:jira-work reads issues; read:jira-user finds people by email;
+ * offline_access gives a refresh token
+ */
 export const JIRA_SCOPES = [
   "read:jira-work",
   "read:jira-user",
@@ -27,12 +36,15 @@ export interface JiraSuggestion {
 
 /** What My timesheet shows in its "From Jira" box */
 export type JiraSuggestionsResult =
-  /**
-   * The box is hidden: the Jira app isn't set up in .env, or IT hasn't
-   * approved Jira for any of this person's projects
-   */
+  /** The Jira app isn't set up in .env: the box is hidden */
   | { status: "off" }
-  | { status: "not-connected" }
+  /** IT hasn't approved Jira for any of this person's projects */
+  | { status: "no-connectors" }
+  /** Approved for these projects, but IT hasn't connected the company Jira */
+  | { status: "not-connected"; projectKeys: string[] }
+  /** No Jira user has this person's work email */
+  | { status: "no-jira-user" }
+  /** IT has to connect the company Jira again (e.g. access was revoked) */
   | { status: "reconnect" }
   | { status: "error" }
   | { status: "ok"; issues: JiraSuggestion[] };
@@ -66,19 +78,19 @@ export function isJiraProjectKey(value: unknown): value is string {
 }
 
 /**
- * The Jira project keys IT has approved for a person's projects. A project's
- * connection is its latest Jira request (as on the project's Connections
- * tab): approved means connected, so a later pending or rejected request
- * doesn't count.
+ * Project id -> Jira project key, for the projects whose latest Jira request
+ * is approved. A project's connection is its latest request (as on the
+ * project's Connections tab), so a newer pending or rejected request means
+ * it isn't connected.
  */
-export function approvedProjectKeys(
+export function approvedJiraTargets(
   requests: readonly {
     projectId: string;
     status: string;
     target: string;
     createdAt: Date;
   }[],
-): string[] {
+): Map<string, string> {
   const latest = new Map<string, (typeof requests)[number]>();
   for (const request of requests) {
     const current = latest.get(request.projectId);
@@ -86,26 +98,86 @@ export function approvedProjectKeys(
       latest.set(request.projectId, request);
     }
   }
-  const keys = [...latest.values()]
-    .filter((request) => request.status === "APPROVED")
-    .map((request) => request.target)
-    .filter(isJiraProjectKey);
-  return [...new Set(keys)].sort();
+  const approved = new Map<string, string>();
+  for (const request of latest.values()) {
+    if (request.status === "APPROVED" && isJiraProjectKey(request.target)) {
+      approved.set(request.projectId, request.target);
+    }
+  }
+  return approved;
 }
 
 /**
- * JQL for "my issues in these projects, updated in this week": Monday 00:00
- * up to (not including) next Monday. The keys are checked and the dates come
- * from our own week helpers, never from the browser, so nothing can be
- * injected into the query.
+ * The Jira project keys one person gets suggestions from: projects whose
+ * Jira is approved AND that IT switched on for this person.
  */
-export function jqlForWeek(weekStart: string, projectKeys: string[]): string {
+export function approvedProjectKeys(
+  requests: Parameters<typeof approvedJiraTargets>[0],
+  switchedOnProjectIds: ReadonlySet<string>,
+): string[] {
+  const keys: string[] = [];
+  for (const [projectId, key] of approvedJiraTargets(requests)) {
+    if (switchedOnProjectIds.has(projectId)) keys.push(key);
+  }
+  return [...new Set(keys)].sort();
+}
+
+/** True for a Jira user's account id, e.g. "5b10ac8d82e05b22cc7d4ef5" */
+export function isJiraAccountId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9:_-]{1,128}$/.test(value);
+}
+
+/**
+ * The Jira user with this work email, from Jira's user search (which matches
+ * names and emails). Only real, active people count, not apps. When Jira
+ * shows emails, it must be an exact match. When Jira hides them (a privacy
+ * setting), one match is used; several are too unsure, so none is picked.
+ */
+export function pickJiraUser(
+  users: readonly {
+    accountId?: string;
+    accountType?: string;
+    active?: boolean;
+    emailAddress?: string;
+  }[],
+  email: string,
+): string | null {
+  const wanted = email.trim().toLowerCase();
+  const people = users.filter(
+    (user) =>
+      user.accountType === "atlassian" &&
+      user.active !== false &&
+      isJiraAccountId(user.accountId),
+  );
+  const exact = people.filter(
+    (user) => user.emailAddress?.toLowerCase() === wanted,
+  );
+  if (exact.length === 1) return exact[0].accountId!;
+  const hidden = people.filter((user) => !user.emailAddress);
+  if (exact.length === 0 && hidden.length === 1 && people.length === 1) {
+    return hidden[0].accountId!;
+  }
+  return null;
+}
+
+/**
+ * JQL for "this person's issues in these projects, updated in this week":
+ * Monday 00:00 up to (not including) next Monday. The keys and account id
+ * are checked and the dates come from our own week helpers, never from the
+ * browser, so nothing can be injected into the query.
+ */
+export function jqlForWeek(
+  weekStart: string,
+  projectKeys: string[],
+  accountId: string,
+): string {
+  if (!isJiraAccountId(accountId)) throw new Error("Not a Jira account id");
   const nextMonday = addDays(weekStart, 7);
   const projects = projectKeys
     .filter(isJiraProjectKey)
     .map((key) => `"${key}"`)
     .join(", ");
-  return `project in (${projects}) AND assignee = currentUser() AND updated >= "${weekStart}" AND updated < "${nextMonday}" ORDER BY updated DESC`;
+  return `project in (${projects}) AND assignee = "${accountId}" AND updated >= "${weekStart}" AND updated < "${nextMonday}" ORDER BY updated DESC`;
 }
 
 /**

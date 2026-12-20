@@ -1,11 +1,11 @@
-import Link from "next/link";
 import type {
   JiraSuggestion,
   JiraSuggestionsResult,
 } from "@/lib/connectors/jira-shared";
 
 /**
- * "From Jira": the person's Jira issues updated this week. "Use" fills in the
+ * "From Jira": the person's Jira issues updated this week, read through the
+ * company Jira connection IT made. "Use" fills in the
  * Add to time report form with the issue; they still choose the times and
  * write a note (time from a connected tool always needs one).
  */
@@ -31,20 +31,26 @@ export function JiraSuggestions({
         From Jira
       </h2>
 
+      {result.status === "no-connectors" && (
+        <p className="text-sub m-0 text-sm">
+          No connectors yet. Your project manager can ask IT to connect Jira for
+          your project.
+        </p>
+      )}
       {result.status === "not-connected" && (
         <p className="text-sub m-0 text-sm">
-          Connect Jira to see your issues here.{" "}
-          <Link href="/settings/connections" className="text-link">
-            Connections
-          </Link>
+          Jira is approved for {result.projectKeys.join(", ")}. Waiting for IT
+          to connect it.
+        </p>
+      )}
+      {result.status === "no-jira-user" && (
+        <p className="text-sub m-0 text-sm">
+          No Jira user was found for your work email. Ask IT.
         </p>
       )}
       {result.status === "reconnect" && (
         <p className="text-sub m-0 text-sm">
-          Your Jira connection has expired.{" "}
-          <Link href="/settings/connections" className="text-link">
-            Connect again
-          </Link>
+          The Jira connection has expired. IT needs to connect it again.
         </p>
       )}
       {result.status === "error" && (

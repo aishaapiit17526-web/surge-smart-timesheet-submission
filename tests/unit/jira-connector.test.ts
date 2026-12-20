@@ -3,11 +3,13 @@ import {
   JIRA_SCOPES,
   approvedProjectKeys,
   buildJiraAuthorizeUrl,
+  isJiraAccountId,
   isJiraIssueKey,
   isJiraProjectKey,
   jiraRedirectUri,
   jiraSourceRef,
   jqlForWeek,
+  pickJiraUser,
   toSuggestions,
 } from "@/lib/connectors/jira-shared";
 import { decryptToken, encryptToken } from "@/lib/crypto";
@@ -65,15 +67,17 @@ describe("Jira connector", () => {
   });
 
   it("asks Jira for my issues updated in the week", () => {
-    expect(jqlForWeek("2026-12-14", ["EDU", "FIT"])).toBe(
-      'project in ("EDU", "FIT") AND assignee = currentUser() AND updated >= "2026-12-14" AND updated < "2026-12-21" ORDER BY updated DESC',
+    expect(jqlForWeek("2026-12-14", ["EDU", "FIT"], "acc-123")).toBe(
+      'project in ("EDU", "FIT") AND assignee = "acc-123" AND updated >= "2026-12-14" AND updated < "2026-12-21" ORDER BY updated DESC',
     );
   });
 
   it("leaves anything that isn't a project key out of the query", () => {
-    expect(jqlForWeek("2026-12-14", ["EDU", 'X") OR (1=1'])).toContain(
-      'project in ("EDU")',
-    );
+    expect(
+      jqlForWeek("2026-12-14", ["EDU", 'X") OR (1=1'], "acc-123"),
+    ).toContain('project in ("EDU")');
+    expect(() => jqlForWeek("2026-12-14", ["EDU"], 'a" OR "b')).toThrow();
+    expect(isJiraAccountId("712020:abc-123")).toBe(true);
     expect(isJiraProjectKey("EDU")).toBe(true);
     expect(isJiraProjectKey("edu")).toBe(false);
     expect(isJiraProjectKey("E")).toBe(false);
@@ -81,37 +85,53 @@ describe("Jira connector", () => {
 
   it("uses each project's latest Jira request", () => {
     const day = (d: number) => new Date(2026, 11, d);
+    const requests = [
+      // EDU: approved
+      {
+        projectId: "edu",
+        status: "APPROVED",
+        target: "EDU",
+        createdAt: day(1),
+      },
+      // FIT: approved, then a newer request is waiting, so not connected
+      {
+        projectId: "fit",
+        status: "APPROVED",
+        target: "FIT",
+        createdAt: day(2),
+      },
+      {
+        projectId: "fit",
+        status: "PENDING",
+        target: "FIT2",
+        createdAt: day(5),
+      },
+      // HR: rejected
+      { projectId: "hr", status: "REJECTED", target: "HR", createdAt: day(3) },
+    ];
     expect(
-      approvedProjectKeys([
-        // EDU: approved
-        {
-          projectId: "edu",
-          status: "APPROVED",
-          target: "EDU",
-          createdAt: day(1),
-        },
-        // FIT: approved, then a newer request is waiting, so not connected
-        {
-          projectId: "fit",
-          status: "APPROVED",
-          target: "FIT",
-          createdAt: day(2),
-        },
-        {
-          projectId: "fit",
-          status: "PENDING",
-          target: "FIT2",
-          createdAt: day(5),
-        },
-        // HR: rejected
-        {
-          projectId: "hr",
-          status: "REJECTED",
-          target: "HR",
-          createdAt: day(3),
-        },
-      ]),
+      approvedProjectKeys(requests, new Set(["edu", "fit", "hr"])),
     ).toEqual(["EDU"]);
+  });
+
+  it("only gives Jira on projects IT switched on for the person", () => {
+    const day = (d: number) => new Date(2026, 11, d);
+    const requests = [
+      {
+        projectId: "edu",
+        status: "APPROVED",
+        target: "EDU",
+        createdAt: day(1),
+      },
+      {
+        projectId: "fit",
+        status: "APPROVED",
+        target: "FIT",
+        createdAt: day(2),
+      },
+    ];
+    expect(approvedProjectKeys(requests, new Set(["fit"]))).toEqual(["FIT"]);
+    expect(approvedProjectKeys(requests, new Set())).toEqual([]);
   });
 
   it("turns Jira issues into suggestions", () => {
@@ -156,5 +176,50 @@ describe("Jira connector", () => {
     expect(jiraSourceRef("EDU-12", "2026-12-18", "09:00")).toBe(
       "EDU-12@2026-12-18T09:00",
     );
+  });
+});
+
+describe("finding an employee's Jira user", () => {
+  const person = (accountId: string, emailAddress?: string) => ({
+    accountId,
+    accountType: "atlassian",
+    active: true,
+    emailAddress,
+  });
+
+  it("uses the user whose email matches", () => {
+    expect(
+      pickJiraUser(
+        [
+          person("a1", "kasun@example.com"),
+          person("a2", "Sachini@Example.com"),
+        ],
+        "sachini@example.com",
+      ),
+    ).toBe("a2");
+  });
+
+  it("uses a single match when Jira hides emails", () => {
+    expect(pickJiraUser([person("a1")], "sachini@example.com")).toBe("a1");
+  });
+
+  it("picks nobody when it isn't sure", () => {
+    expect(pickJiraUser([], "sachini@example.com")).toBeNull();
+    expect(
+      pickJiraUser([person("a1"), person("a2")], "sachini@example.com"),
+    ).toBeNull();
+    expect(
+      pickJiraUser([person("a1", "other@example.com")], "sachini@example.com"),
+    ).toBeNull();
+    // Apps and deactivated users never count
+    expect(
+      pickJiraUser(
+        [{ ...person("a1"), accountType: "app" }],
+        "sachini@example.com",
+      ),
+    ).toBeNull();
+    expect(
+      pickJiraUser([{ ...person("a1"), active: false }], "sachini@example.com"),
+    ).toBeNull();
   });
 });

@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { SystemRole } from "@/generated/prisma/enums";
 import {
   exchangeJiraCode,
   getJiraMyself,
   getJiraSites,
-  hasApprovedJiraAccess,
 } from "@/lib/connectors/jira";
 import {
   JIRA_SCOPES,
@@ -12,7 +12,7 @@ import {
   jiraRedirectUri,
 } from "@/lib/connectors/jira-shared";
 import { encryptToken } from "@/lib/crypto";
-import { requireEmployee } from "@/lib/permissions";
+import { requireRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 /** Constant-time compare, so the state can't be guessed bit by bit */
@@ -23,17 +23,18 @@ function sameState(a: string, b: string): boolean {
 }
 
 /*
- * GET /api/connectors/jira/callback: Atlassian sends the person back here
+ * GET /api/connectors/jira/callback: Atlassian sends the IT admin back here
  * with a one-time code. We check the state, swap the code for tokens, find
- * their Jira site and save everything (tokens encrypted) for this employee.
+ * the company's Jira site and save everything (tokens encrypted) as the
+ * company Jira connection.
  */
 export async function GET(request: NextRequest) {
-  const employee = await requireEmployee();
+  const employee = await requireRole(SystemRole.IT_ADMIN);
   const params = request.nextUrl.searchParams;
 
   const back = (result: string) => {
     const response = NextResponse.redirect(
-      new URL(`/settings/connections?jira=${result}`, request.url),
+      new URL(`/admin/connector-requests?jira=${result}`, request.url),
     );
     // The state is single use
     response.cookies.set(JIRA_STATE_COOKIE, "", {
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
     return response;
   };
 
-  // The person clicked "Cancel" on Atlassian's consent page
+  // The IT admin clicked "Cancel" on Atlassian's consent page
   if (params.get("error")) return back("cancelled");
 
   const code = params.get("code");
@@ -52,7 +53,6 @@ export async function GET(request: NextRequest) {
   if (!code || !state || !expected || !sameState(state, expected)) {
     return back("failed");
   }
-  if (!(await hasApprovedJiraAccess(employee.id))) return back("not-approved");
 
   try {
     const tokens = await exchangeJiraCode(
@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
       jiraRedirectUri(request.nextUrl.origin),
     );
 
-    // The app is "resource-level", so this is the one site they picked
+    // The app is "resource-level", so this is the one site IT picked
     const sites = await getJiraSites(tokens.access_token);
     const site =
       sites.find((s) => s.scopes.includes("read:jira-work")) ?? sites[0];
@@ -79,21 +79,28 @@ export async function GET(request: NextRequest) {
       scopes: tokens.scope ?? JIRA_SCOPES.join(" "),
     };
 
-    // One Jira account per employee: connecting again replaces the old one
-    const account = await prisma.connectorAccount.upsert({
-      where: {
-        employeeId_connector: { employeeId: employee.id, connector: "JIRA" },
-      },
-      update: data,
-      create: { employeeId: employee.id, connector: "JIRA", ...data },
-    });
-    await prisma.auditLog.create({
-      data: {
-        actorId: employee.id,
-        action: "CONNECTOR_CONNECTED",
-        entityType: "ConnectorAccount",
-        entityId: account.id,
-      },
+    // One company connection: connecting again replaces the old one, and
+    // any other Jira connection (another IT admin's) is removed
+    await prisma.$transaction(async (tx) => {
+      await tx.connectorAccount.deleteMany({
+        where: { connector: "JIRA", employeeId: { not: employee.id } },
+      });
+      const saved = await tx.connectorAccount.upsert({
+        where: {
+          employeeId_connector: { employeeId: employee.id, connector: "JIRA" },
+        },
+        update: data,
+        create: { employeeId: employee.id, connector: "JIRA", ...data },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: employee.id,
+          action: "CONNECTOR_CONNECTED",
+          entityType: "ConnectorAccount",
+          entityId: saved.id,
+          details: { connector: "JIRA", site: site.url },
+        },
+      });
     });
 
     return back("connected");

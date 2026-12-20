@@ -283,6 +283,14 @@ const CONNECTOR_REQUESTS: {
 /** The IT admin who decides the sample connector requests */
 const CONNECTOR_REVIEWER_NO = "SG-014";
 
+// Who IT switched Jira on for (Admin > Jira access). Only counts on projects
+// whose Jira is approved, so FIT's people get Jira once IT approves FIT.
+const JIRA_ACCESS: { projectCode: string; employeeNo: string }[] = [
+  { projectCode: "EDU", employeeNo: "SG-006" },
+  { projectCode: "EDU", employeeNo: "SG-007" },
+  { projectCode: "FIT", employeeNo: "SG-009" },
+];
+
 // Project code -> its sample team members (besides the PM, who is always on
 // the team as "Project Manager"). A null role shows as "Role not set".
 const TEAMS: Record<
@@ -977,8 +985,38 @@ async function main() {
     connectorRequests++;
   }
 
+  // 8. Who gets Jira (unique by project + employee + tool). Only added when
+  //    missing. Switching someone off removes their row, so running the seed
+  //    again switches these sample people back on.
+  let jiraAccess = 0;
+  for (const item of JIRA_ACCESS) {
+    const projectId = projectIds[item.projectCode];
+    const employeeId = employeeIds[item.employeeNo];
+    const exists = await prisma.connectorAccess.findUnique({
+      where: {
+        projectId_employeeId_connector: {
+          projectId,
+          employeeId,
+          connector: ConnectorType.JIRA,
+        },
+      },
+      select: { id: true },
+    });
+    if (exists) continue;
+
+    await prisma.connectorAccess.create({
+      data: {
+        projectId,
+        employeeId,
+        connector: ConnectorType.JIRA,
+        grantedById: employeeIds[CONNECTOR_REVIEWER_NO],
+      },
+    });
+    jiraAccess++;
+  }
+
   console.log(
-    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${timesheetCount} sample timesheets, ${connectorRequests} new connector requests.`,
+    `Seed complete: ${DEPARTMENTS.length} departments, ${EMPLOYEES.length} employee profiles, ${PROJECTS.length} projects, ${teamMembers} new team members, ${timesheetCount} sample timesheets, ${connectorRequests} new connector requests, ${jiraAccess} new Jira access switches.`,
   );
 }
 

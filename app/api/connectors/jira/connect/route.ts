@@ -1,35 +1,32 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  hasApprovedJiraAccess,
-  isJiraConfigured,
-  jiraClientId,
-} from "@/lib/connectors/jira";
+import { SystemRole } from "@/generated/prisma/enums";
+import { isJiraConfigured, jiraClientId } from "@/lib/connectors/jira";
 import {
   JIRA_STATE_COOKIE,
   buildJiraAuthorizeUrl,
   jiraRedirectUri,
 } from "@/lib/connectors/jira-shared";
-import { requireEmployee } from "@/lib/permissions";
+import { requireRole } from "@/lib/permissions";
 
 /*
- * GET /api/connectors/jira/connect: the "Connect Jira" button.
- * Sends the signed-in employee to Atlassian's consent page, but only once IT
- * has approved Jira for them (F5 asks, F6 approves).
+ * GET /api/connectors/jira/connect: the "Connect company Jira" button on
+ * Admin > Connector requests. IT admins only (anyone else goes to
+ * /dashboard): employees never connect Jira themselves. Sends the IT admin
+ * to Atlassian's consent page.
  */
 export async function GET(request: NextRequest) {
-  const employee = await requireEmployee();
+  await requireRole(SystemRole.IT_ADMIN);
   const back = (result: string) =>
     NextResponse.redirect(
-      new URL(`/settings/connections?jira=${result}`, request.url),
+      new URL(`/admin/connector-requests?jira=${result}`, request.url),
     );
 
   if (!isJiraConfigured()) return back("not-configured");
-  if (!(await hasApprovedJiraAccess(employee.id))) return back("not-approved");
 
   // A random value Atlassian sends back unchanged. The callback only accepts
   // it if it matches this cookie, so nobody can trick someone's browser into
-  // connecting another person's Jira account.
+  // connecting another Jira account.
   const state = randomBytes(32).toString("base64url");
   const response = NextResponse.redirect(
     buildJiraAuthorizeUrl(

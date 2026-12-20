@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import {
   approvedProjectKeys,
   jqlForWeek,
+  pickJiraUser,
   toSuggestions,
   type JiraSuggestionsResult,
 } from "./jira-shared";
@@ -12,10 +13,13 @@ import {
  * client secret and the saved tokens. The parts with no secrets are in
  * jira-shared.ts.
  *
- * Flow: /api/connectors/jira/connect sends the person to Atlassian's consent
+ * Flow: an IT admin clicks "Connect company Jira" (Admin > Connector
+ * requests) -> /api/connectors/jira/connect sends them to Atlassian's consent
  * page -> Atlassian sends them back to /api/connectors/jira/callback with a
  * code -> we swap the code for tokens and save them, encrypted, in
- * ConnectorAccount -> My timesheet asks Jira for their issues this week.
+ * ConnectorAccount under that IT admin. That is the company connection:
+ * employees never connect Jira themselves. My timesheet then asks Jira, with
+ * the company connection, for the employee's own issues this week.
  */
 
 const TOKEN_URL = "https://auth.atlassian.com/oauth/token";
@@ -33,7 +37,7 @@ interface TokenResponse {
   scope?: string;
 }
 
-/** Thrown when the person has to connect Jira again (e.g. access was revoked) */
+/** Thrown when IT has to connect Jira again (e.g. access was revoked) */
 export class JiraReconnectNeeded extends Error {}
 
 export function jiraClientId(): string {
@@ -120,7 +124,7 @@ export async function getJiraMyself(
 }
 
 /**
- * A working access token for this person's saved Jira account. Refreshes it
+ * A working access token for the company Jira connection. Refreshes it
  * when it has (nearly) expired. Atlassian replaces the refresh token on every
  * refresh and disables the old one, so the new pair is saved straight away.
  */
@@ -156,7 +160,63 @@ async function getAccessToken(account: {
   return tokens.access_token;
 }
 
-/** The person's Jira issues updated in the week that starts on weekStart */
+/**
+ * The company Jira connection: the one an IT admin made. Only an active IT
+ * admin's connection counts, so it stops working if they leave or change
+ * role (another IT admin then connects again).
+ */
+export function getCompanyJiraAccount() {
+  return prisma.connectorAccount.findFirst({
+    where: {
+      connector: "JIRA",
+      jiraCloudId: { not: null },
+      employee: { systemRole: "IT_ADMIN", isActive: true },
+    },
+    orderBy: { updatedAt: "desc" },
+    include: { employee: { select: { fullName: true } } },
+  });
+}
+
+/** GET with the company token; 401/403 means IT has to connect again */
+async function jiraGet(
+  accessToken: string,
+  cloudId: string,
+  path: string,
+): Promise<unknown> {
+  const response = await fetch(`${API_BASE}/${cloudId}${path}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+    },
+    cache: "no-store",
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new JiraReconnectNeeded("Jira refused the company connection");
+  }
+  if (!response.ok) throw new Error(`Jira request failed (${response.status})`);
+  return response.json();
+}
+
+/** The account id of the Jira user with this work email, or null */
+async function findJiraAccountId(
+  accessToken: string,
+  cloudId: string,
+  email: string,
+): Promise<string | null> {
+  const params = new URLSearchParams({ query: email, maxResults: "10" });
+  const users = await jiraGet(
+    accessToken,
+    cloudId,
+    `/rest/api/3/user/search?${params.toString()}`,
+  );
+  return Array.isArray(users) ? pickJiraUser(users, email) : null;
+}
+
+/**
+ * The employee's Jira issues updated in the week that starts on weekStart:
+ * assigned to the Jira user with their work email, in the projects IT
+ * approved for them, read through the company Jira connection.
+ */
 export async function loadJiraSuggestions(
   employeeId: string,
   weekStart: string,
@@ -165,15 +225,29 @@ export async function loadJiraSuggestions(
 
   // Only issues in projects IT has approved
   const projectKeys = await approvedJiraProjectKeys(employeeId);
-  if (projectKeys.length === 0) return { status: "off" };
+  if (projectKeys.length === 0) return { status: "no-connectors" };
 
-  const account = await prisma.connectorAccount.findUnique({
-    where: { employeeId_connector: { employeeId, connector: "JIRA" } },
-  });
-  if (!account || !account.jiraCloudId) return { status: "not-connected" };
+  const [account, employee] = await Promise.all([
+    getCompanyJiraAccount(),
+    prisma.employeeProfile.findUnique({
+      where: { id: employeeId },
+      select: { email: true },
+    }),
+  ]);
+  if (!account || !account.jiraCloudId) {
+    return { status: "not-connected", projectKeys };
+  }
+  if (!employee) return { status: "no-jira-user" };
 
   try {
     const accessToken = await getAccessToken(account);
+    const accountId = await findJiraAccountId(
+      accessToken,
+      account.jiraCloudId,
+      employee.email,
+    );
+    if (!accountId) return { status: "no-jira-user" };
+
     const response = await fetch(
       `${API_BASE}/${account.jiraCloudId}/rest/api/3/search/jql`,
       {
@@ -184,7 +258,7 @@ export async function loadJiraSuggestions(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          jql: jqlForWeek(weekStart, projectKeys),
+          jql: jqlForWeek(weekStart, projectKeys, accountId),
           fields: ["summary", "status"],
           maxResults: MAX_SUGGESTIONS,
         }),
@@ -217,31 +291,34 @@ export async function loadJiraSuggestions(
 }
 
 /**
- * Jira project keys IT has approved (F5 asks, F6 approves) for the active
- * projects this person is on, as their PM or as a team member.
+ * Jira project keys this person gets suggestions from: active projects they
+ * are on (as PM or team member) whose Jira IT approved (F5 asks, F6
+ * approves) AND that IT switched on for them (Admin > Jira access).
  */
 export async function approvedJiraProjectKeys(
   employeeId: string,
 ): Promise<string[]> {
-  const requests = await prisma.connectorRequest.findMany({
-    where: {
-      connector: "JIRA",
-      project: {
-        isActive: true,
-        OR: [
-          { managerId: employeeId },
-          { assignments: { some: { employeeId } } },
-        ],
+  const [requests, access] = await Promise.all([
+    prisma.connectorRequest.findMany({
+      where: {
+        connector: "JIRA",
+        project: {
+          isActive: true,
+          OR: [
+            { managerId: employeeId },
+            { assignments: { some: { employeeId } } },
+          ],
+        },
       },
-    },
-    select: { projectId: true, status: true, target: true, createdAt: true },
-  });
-  return approvedProjectKeys(requests);
-}
-
-/** Is Jira approved for at least one of this person's projects? */
-export async function hasApprovedJiraAccess(
-  employeeId: string,
-): Promise<boolean> {
-  return (await approvedJiraProjectKeys(employeeId)).length > 0;
+      select: { projectId: true, status: true, target: true, createdAt: true },
+    }),
+    prisma.connectorAccess.findMany({
+      where: { employeeId, connector: "JIRA" },
+      select: { projectId: true },
+    }),
+  ]);
+  return approvedProjectKeys(
+    requests,
+    new Set(access.map((row) => row.projectId)),
+  );
 }
