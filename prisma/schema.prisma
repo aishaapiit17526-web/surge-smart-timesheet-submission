@@ -157,6 +157,8 @@ model EmployeeProfile {
   requestsFor       ConnectorRequest[]  @relation("RequestFor")
   requestsMade      ConnectorRequest[]  @relation("RequestedBy")
   requestsDecided   ConnectorRequest[]  @relation("DecidedBy")
+  connectorAccess   ConnectorAccess[]   @relation("AccessFor")
+  accessGranted     ConnectorAccess[]   @relation("AccessGrantedBy")
   connectorAccounts ConnectorAccount[]
   timesheets        Timesheet[]         @relation("TimesheetOwner")
   timesheetsDecided Timesheet[]         @relation("TimesheetDecider")
@@ -201,6 +203,7 @@ model Project {
   createdAt        DateTime            @default(now())
   assignments      ProjectAssignment[]
   requests         ConnectorRequest[]
+  access           ConnectorAccess[]
   entries          TimesheetEntry[]
   // Calendar (back-relation only, no SQL change)
   commitments      Commitment[]
@@ -258,7 +261,26 @@ model ConnectorRequest {
   @@index([status, createdAt])
 }
 
-// Created when an employee connects an approved tool; tokens stored encrypted
+// Who IT switched a project's tool on for, e.g. Jira for EDU -> Sachini.
+// Only counts while the project's latest request for that tool is approved
+// and the person is still on the project's team.
+model ConnectorAccess {
+  id          String          @id @default(cuid())
+  projectId   String
+  project     Project         @relation(fields: [projectId], references: [id])
+  employeeId  String
+  employee    EmployeeProfile @relation("AccessFor", fields: [employeeId], references: [id])
+  connector   ConnectorType
+  grantedById String
+  grantedBy   EmployeeProfile @relation("AccessGrantedBy", fields: [grantedById], references: [id])
+  grantedAt   DateTime        @default(now())
+
+  @@unique([projectId, employeeId, connector])
+  @@index([employeeId, connector])
+}
+
+// A tool connection with its tokens (stored encrypted). For Jira this is the
+// company connection an IT admin makes (Admin > Connector requests).
 model ConnectorAccount {
   id                String          @id @default(cuid())
   employeeId        String

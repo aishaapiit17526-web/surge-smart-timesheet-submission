@@ -1,6 +1,8 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { Prisma } from "@/generated/prisma/client";
+import { isJiraIssueKey, jiraSourceRef } from "@/lib/connectors/jira-shared";
 import { requireEmployee } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { loadLoggableProjects } from "@/lib/timesheet/load";
@@ -84,6 +86,10 @@ export async function addTimeEntry(
 
   // 1. The right kind of values, in the right format
   if (!isWellFormed(input)) return INVALID;
+  // Time from a Jira issue must name a real-looking issue key
+  if (input.source === "JIRA" && !isJiraIssueKey(input.issueKey)) {
+    return INVALID;
+  }
   const weekStart = mondayOf(input.date);
   if (!weekDates(weekStart).includes(input.date)) {
     return { ok: false, error: "Time can only be added Monday to Friday." };
@@ -117,19 +123,38 @@ export async function addTimeEntry(
     };
   }
 
-  await prisma.timesheetEntry.create({
-    data: {
-      timesheetId: timesheet.id,
-      projectId: project.projectId,
-      date: toDbDate(input.date),
-      startTime: input.start,
-      endTime: input.end,
-      hours: durationHours(input.start, input.end),
-      title: input.title.trim(),
-      description: input.note.trim(),
-      source: input.source,
-    },
-  });
+  try {
+    await prisma.timesheetEntry.create({
+      data: {
+        timesheetId: timesheet.id,
+        projectId: project.projectId,
+        date: toDbDate(input.date),
+        startTime: input.start,
+        endTime: input.end,
+        hours: durationHours(input.start, input.end),
+        title: input.title.trim(),
+        description: input.note.trim(),
+        source: input.source,
+        // Which Jira issue it was, so it can be traced back
+        sourceRef:
+          input.source === "JIRA" && input.issueKey
+            ? jiraSourceRef(input.issueKey, input.date, input.start)
+            : null,
+      },
+    });
+  } catch (error) {
+    // The same Jira issue at the same day and start time is already there
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return {
+        ok: false,
+        error: "This Jira issue is already in your time report at that time.",
+      };
+    }
+    throw error;
+  }
 
   // Re-run the page on the server so the calendar shows the saved entry
   refresh();

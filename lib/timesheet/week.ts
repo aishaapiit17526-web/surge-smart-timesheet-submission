@@ -483,6 +483,8 @@ export interface NewEntryInput {
   source: EntrySource;
   /** One of the person's projects, or null/missing for internal work */
   projectId?: string | null;
+  /** For time from a Jira issue: its key, e.g. "EDU-12" */
+  issueKey?: string;
 }
 
 /**
