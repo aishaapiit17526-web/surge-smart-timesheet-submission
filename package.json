@@ -13,7 +13,9 @@
     "postinstall": "prisma generate",
     "seed:calendar": "tsx prisma/seed-calendar.ts",
     "seed:approvals": "tsx prisma/seed-approvals.ts",
-    "seed:demo": "tsx prisma/seed-demo.ts"
+    "seed:demo": "tsx prisma/seed-demo.ts",
+    "seed:tasks": "tsx prisma/seed-tasks.ts",
+    "seed:grid-weeks": "tsx prisma/seed-grid-weeks.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

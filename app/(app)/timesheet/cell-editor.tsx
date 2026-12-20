@@ -1,0 +1,370 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, useTransition } from "react";
+import {
+  HOUR_STEP,
+  MAX_DAY_HOURS,
+  checkCell,
+  clampHours,
+  formatDuration,
+  isQuarterHour,
+  maxCellHours,
+  roundHours,
+  type CellNote,
+  type GridCell,
+  type RowRef,
+} from "@/lib/timesheet/grid";
+import { saveCell } from "./actions";
+
+/**
+ * The small form that opens next to a cell when it is clicked: the hours in
+ * 15-minute steps and notes on parts of them. With `readOnly` it only shows
+ * what was logged. Nothing else on the page changes while it is open.
+ */
+export function CellEditor({
+  weekStart,
+  cell,
+  rowRef,
+  dayLabel,
+  taskLabel,
+  groupName,
+  otherHoursThatDay,
+  readOnly,
+  footnote,
+  alignRight,
+  onClose,
+}: {
+  weekStart: string;
+  cell: GridCell;
+  rowRef: RowRef | null;
+  /** e.g. "Thu 10 Dec" */
+  dayLabel: string;
+  /** e.g. "EDU-5 · Course list loading spinner" */
+  taskLabel: string;
+  groupName: string;
+  /** Hours in the other rows on the same day */
+  otherHoursThatDay: number;
+  readOnly: boolean;
+  footnote: string;
+  /** Open towards the left, for the cells near the right edge */
+  alignRight: boolean;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+  const hoursId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const hoursInput = useRef<HTMLInputElement>(null);
+  const [hours, setHours] = useState(cell.hours);
+  const [hoursText, setHoursText] = useState(String(cell.hours || ""));
+  const [notes, setNotes] = useState<CellNote[]>(
+    cell.notes.filter((note) => note.hours > 0),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  const max = maxCellHours(otherHoursThatDay);
+
+  // Focus the hours when it opens; close with Escape or a click outside
+  useEffect(() => {
+    if (!readOnly) hoursInput.current?.focus();
+    else panel.current?.focus();
+  }, [readOnly]);
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    function onPointer(event: PointerEvent) {
+      const target = event.target as HTMLElement;
+      // The cell's own button toggles the form itself
+      if (panel.current?.contains(target) || target.closest("[data-cell]")) {
+        return;
+      }
+      onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [onClose]);
+
+  function changeHours(next: number) {
+    const value = clampHours(next, max);
+    setHours(value);
+    setHoursText(value ? String(value) : "");
+    setError(null);
+  }
+
+  function typeHours(text: string) {
+    setHoursText(text);
+    setError(null);
+    const value = text.trim() === "" ? 0 : Number(text);
+    setHours(Number.isFinite(value) ? value : NaN);
+  }
+
+  const noted = roundHours(notes.reduce((sum, note) => sum + note.hours, 0));
+  const unexplained = roundHours(Math.max(0, hours - noted));
+
+  function addNote() {
+    const part = unexplained > 0 ? unexplained : HOUR_STEP;
+    setNotes([...notes, { hours: part, text: "" }]);
+    setError(null);
+  }
+
+  function changeNote(index: number, next: Partial<CellNote>) {
+    setNotes(notes.map((note, i) => (i === index ? { ...note, ...next } : note)));
+    setError(null);
+  }
+
+  function save(nextHours: number, nextNotes: CellNote[]) {
+    if (!rowRef) return;
+    // A quick answer in the browser; the server checks everything again
+    const problem = checkCell(
+      { hours: nextHours, notes: nextNotes },
+      otherHoursThatDay,
+    );
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    startSaving(async () => {
+      const result = await saveCell({
+        weekStart,
+        date: cell.date,
+        row: rowRef,
+        hours: nextHours,
+        notes: nextNotes,
+      });
+      if (result.ok) onClose();
+      else setError(result.error);
+    });
+  }
+
+  // Choices for a note's hours: 15 minutes up to the cell's hours
+  const noteChoices: number[] = [];
+  for (let h = HOUR_STEP; h <= Math.max(hours, HOUR_STEP) + 1e-9; h += HOUR_STEP) {
+    noteChoices.push(roundHours(h));
+  }
+
+  const smallButton =
+    "focus-ring border-field-border bg-field-bg text-ink min-h-9 rounded-full border px-3 text-xs disabled:opacity-50";
+
+  return (
+    <div
+      ref={panel}
+      role="dialog"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      className={`popover-surface motion-safe:animate-popover-in max-desktop:fixed max-desktop:inset-x-3 max-desktop:bottom-3 max-desktop:max-h-[80vh] max-desktop:overflow-y-auto desktop:absolute desktop:top-[calc(100%+10px)] desktop:w-[340px] z-50 rounded-[18px] px-[18px] pt-4 pb-[18px] text-left font-normal outline-none ${
+        alignRight ? "desktop:right-0 origin-top-right" : "desktop:left-0 origin-top-left"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close"
+        className="focus-ring bg-ink/7 text-ink absolute top-2.5 right-2.5 grid size-8 place-items-center rounded-full text-base leading-none"
+      >
+        ×
+      </button>
+
+      <p className="text-sub m-0 text-[11px] font-semibold tracking-[0.06em] uppercase">
+        {dayLabel}
+      </p>
+      <h3 id={titleId} className="text-ink m-0 mt-1 pr-8 text-base font-semibold">
+        {taskLabel}
+      </h3>
+      <p className="text-sub m-0 mt-0.5 text-xs">{groupName}</p>
+
+      {cell.returned && (
+        <p className="bg-danger-bg text-ink m-0 mt-3 rounded-xl px-3 py-2 text-xs">
+          <b className="font-semibold">{cell.returned.by}:</b>{" "}
+          {cell.returned.reason}
+        </p>
+      )}
+
+      {readOnly ? (
+        <>
+          <p className="text-ink m-0 mt-3.5 text-2xl font-semibold">
+            {formatDuration(cell.hours)}
+          </p>
+          <NotesList notes={cell.notes} />
+          <p className="text-sub m-0 mt-3 text-[11.5px]">{footnote}</p>
+        </>
+      ) : (
+        <>
+          <label htmlFor={hoursId} className="text-sub mt-3.5 mb-1.5 block text-xs">
+            Hours · in 15-minute steps
+          </label>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => changeHours((Number.isFinite(hours) ? hours : 0) - HOUR_STEP)}
+              aria-label="15 minutes less"
+              className="focus-ring border-field-border text-ink size-11 flex-none rounded-xl border text-lg"
+            >
+              −
+            </button>
+            <input
+              ref={hoursInput}
+              id={hoursId}
+              inputMode="decimal"
+              value={hoursText}
+              placeholder="0"
+              onChange={(event) => typeHours(event.target.value)}
+              onBlur={() => {
+                if (Number.isFinite(hours) && hoursText !== "") changeHours(hours);
+              }}
+              aria-describedby={`${hoursId}-hint`}
+              className="focus-ring border-field-border bg-field-bg text-ink h-11 min-w-0 flex-1 rounded-xl border text-center text-base font-semibold"
+            />
+            <button
+              type="button"
+              onClick={() => changeHours((Number.isFinite(hours) ? hours : 0) + HOUR_STEP)}
+              aria-label="15 minutes more"
+              disabled={hours >= max}
+              className="focus-ring border-field-border text-ink size-11 flex-none rounded-xl border text-lg disabled:opacity-40"
+            >
+              +
+            </button>
+          </div>
+          <p id={`${hoursId}-hint`} className="text-body m-0 mt-1.5 text-xs">
+            {Number.isFinite(hours) && hours > 0 && isQuarterHour(hours)
+              ? `= ${formatDuration(hours)} · `
+              : ""}
+            {max > 0
+              ? `Up to ${formatDuration(max)} more on this day (${MAX_DAY_HOURS} h a day at most)`
+              : `This day already has ${MAX_DAY_HOURS} hours`}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[
+              { add: 0.25, label: "+ 15 min" },
+              { add: 0.5, label: "+ 30 min" },
+              { add: 1, label: "+ 1 h" },
+            ].map(({ add, label }) => (
+              <button
+                key={label}
+                type="button"
+                disabled={hours >= max}
+                onClick={() => changeHours((Number.isFinite(hours) ? hours : 0) + add)}
+                className={smallButton}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <p className="text-sub m-0 mt-3.5 mb-1 text-xs">Notes on these hours</p>
+          {notes.length === 0 && (
+            <p className="text-sub border-row-line m-0 border-t py-2 text-[12.5px]">
+              Optional. Say what you did, for all or part of the hours.
+            </p>
+          )}
+          <ul className="m-0 flex list-none flex-col p-0">
+            {notes.map((note, index) => (
+              <li
+                key={index}
+                className="border-row-line flex items-center gap-2 border-t py-2"
+              >
+                <select
+                  aria-label={`Hours for note ${index + 1}`}
+                  value={note.hours}
+                  onChange={(event) =>
+                    changeNote(index, { hours: Number(event.target.value) })
+                  }
+                  className="focus-ring border-field-border bg-field-bg text-ink h-9 w-[84px] flex-none rounded-lg border px-1.5 text-xs"
+                >
+                  {noteChoices.map((choice) => (
+                    <option key={choice} value={choice}>
+                      {formatDuration(choice)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label={`Note ${index + 1}`}
+                  value={note.text}
+                  maxLength={500}
+                  placeholder="What did you do?"
+                  onChange={(event) => changeNote(index, { text: event.target.value })}
+                  className="focus-ring border-field-border bg-field-bg text-ink h-9 min-w-0 flex-1 rounded-lg border px-2.5 text-[12.5px]"
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove note ${index + 1}`}
+                  onClick={() => setNotes(notes.filter((_, i) => i !== index))}
+                  className="focus-ring text-sub grid size-9 flex-none place-items-center rounded-full"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={addNote}
+            disabled={!(hours > 0)}
+            className="focus-ring border-ink/20 text-body mt-2 min-h-11 w-full rounded-xl border border-dashed px-3 text-left text-[12.5px] disabled:opacity-50"
+          >
+            + Add a note for {notes.length ? "another" : "all or"} part of the hours
+          </button>
+          {notes.length > 0 && unexplained > 0 && (
+            <p className="text-sub m-0 mt-1.5 text-[11.5px]">
+              {formatDuration(unexplained)} without a note
+            </p>
+          )}
+
+          {error && (
+            <p role="alert" className="text-danger m-0 mt-3 text-xs">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-3.5 flex gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => save(Number.isFinite(hours) ? hours : -1, notes)}
+              className="focus-ring bg-ink text-surface min-h-11 flex-1 rounded-full text-[13px] font-semibold disabled:opacity-60"
+            >
+              {saving ? "Saving…" : "Save change"}
+            </button>
+            {cell.entryId && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => save(0, [])}
+                className="focus-ring border-ink/20 text-ink min-h-11 rounded-full border px-[18px] text-[13px] disabled:opacity-60"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <p className="text-sub m-0 mt-2.5 text-[11.5px]">{footnote}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NotesList({ notes }: { notes: CellNote[] }) {
+  if (notes.length === 0) {
+    return <p className="text-sub m-0 mt-2 text-[12.5px]">No notes.</p>;
+  }
+  return (
+    <ul className="m-0 mt-2 flex list-none flex-col p-0">
+      {notes.map((note, index) => (
+        <li
+          key={index}
+          className="border-row-line flex gap-2.5 border-t py-2 text-[12.5px]"
+        >
+          {note.hours > 0 && (
+            <strong className="text-ink min-w-[38px]">
+              {formatDuration(note.hours)}
+            </strong>
+          )}
+          <span className="text-body">{note.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -816,7 +816,8 @@ export async function getReviewDetail(
     totals: {
       reviewed: round(visible.reduce((s, e) => s + e.h, 0)),
       all: round(all.reduce((s, e) => s + e.h, 0)),
-      // Measured the way My timesheet does: each day's hours plus its paid break
+      // Measured the way My timesheet does: old calendar entries count each
+      // day's clock time plus its paid break; grid entries count their hours
       reported: round(
         reportedHours(
           all
@@ -830,7 +831,10 @@ export async function getReviewDetail(
               note: "",
               source: e.source,
             })),
-        ),
+        ) +
+          all
+            .filter((e) => !(e.startTime && e.endTime))
+            .reduce((s, e) => s + e.h, 0),
       ),
       weeklyTarget: WEEKLY_TARGET_HOURS,
     },

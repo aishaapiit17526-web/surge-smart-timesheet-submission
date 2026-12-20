@@ -1,11 +1,16 @@
 import { decryptToken, encryptToken } from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
+import { addDays } from "@/lib/timesheet/week";
 import {
+  approvedJiraTargets,
   approvedProjectKeys,
+  jqlForMyTasks,
   jqlForWeek,
   pickJiraUser,
+  toJiraTasks,
   toSuggestions,
   type JiraSuggestionsResult,
+  type JiraTaskSyncResult,
 } from "./jira-shared";
 
 /*
@@ -321,4 +326,165 @@ export async function approvedJiraProjectKeys(
     requests,
     new Set(access.map((row) => row.projectId)),
   );
+}
+
+/** How many tasks are read from Jira for one person at most */
+const MAX_TASKS = 100;
+/** Don't ask Jira again for the same person within this time */
+const SYNC_EVERY_MS = 2 * 60 * 1000;
+const lastSync = new Map<string, { at: number; result: JiraTaskSyncResult }>();
+
+/**
+ * Brings the person's Jira issues into the timesheet as task rows: every
+ * open issue assigned to them (and ones finished since last week) in the
+ * projects IT approved and switched on for them, read through the company
+ * Jira connection. Issues become ProjectTask rows assigned to them, so they
+ * show on their grid. Issues no longer assigned to them in Jira are
+ * unassigned here too; hours already logged to them stay.
+ */
+export async function syncMyJiraTasks(
+  employeeId: string,
+  currentWeekStart: string,
+): Promise<JiraTaskSyncResult> {
+  const recent = lastSync.get(employeeId);
+  if (recent && Date.now() - recent.at < SYNC_EVERY_MS) return recent.result;
+  const result = await syncNow(employeeId, currentWeekStart);
+  lastSync.set(employeeId, { at: Date.now(), result });
+  return result;
+}
+
+async function syncNow(
+  employeeId: string,
+  currentWeekStart: string,
+): Promise<JiraTaskSyncResult> {
+  if (!isJiraConfigured()) return { status: "off" };
+
+  // Project id -> Jira key, for approved projects IT switched on for them
+  const [requests, access] = await Promise.all([
+    prisma.connectorRequest.findMany({
+      where: {
+        connector: "JIRA",
+        project: {
+          isActive: true,
+          OR: [
+            { managerId: employeeId },
+            { assignments: { some: { employeeId } } },
+          ],
+        },
+      },
+      select: { projectId: true, status: true, target: true, createdAt: true },
+    }),
+    prisma.connectorAccess.findMany({
+      where: { employeeId, connector: "JIRA" },
+      select: { projectId: true },
+    }),
+  ]);
+  const switchedOn = new Set(access.map((row) => row.projectId));
+  const projectByKey = new Map<string, string>();
+  for (const [projectId, key] of approvedJiraTargets(requests)) {
+    if (switchedOn.has(projectId)) projectByKey.set(key, projectId);
+  }
+  if (projectByKey.size === 0) return { status: "no-connectors" };
+
+  const [account, employee] = await Promise.all([
+    getCompanyJiraAccount(),
+    prisma.employeeProfile.findUnique({
+      where: { id: employeeId },
+      select: { email: true },
+    }),
+  ]);
+  if (!account || !account.jiraCloudId) return { status: "not-connected" };
+  if (!employee) return { status: "no-jira-user" };
+
+  try {
+    const accessToken = await getAccessToken(account);
+    const accountId = await findJiraAccountId(
+      accessToken,
+      account.jiraCloudId,
+      employee.email,
+    );
+    if (!accountId) return { status: "no-jira-user" };
+
+    const response = await fetch(
+      `${API_BASE}/${account.jiraCloudId}/rest/api/3/search/jql`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          jql: jqlForMyTasks(
+            [...projectByKey.keys()],
+            accountId,
+            addDays(currentWeekStart, -7),
+          ),
+          fields: ["summary", "status", "project"],
+          maxResults: MAX_TASKS,
+        }),
+        cache: "no-store",
+      },
+    );
+    if (response.status === 401 || response.status === 403) {
+      return { status: "reconnect" };
+    }
+    if (!response.ok) {
+      console.error("[jira] task search failed", response.status);
+      return { status: "error" };
+    }
+    const data = (await response.json()) as {
+      issues?: Parameters<typeof toJiraTasks>[0];
+    };
+    const tasks = toJiraTasks(data.issues ?? []).filter((task) =>
+      projectByKey.has(task.projectKey),
+    );
+
+    const syncedIds: string[] = [];
+    for (const task of tasks) {
+      const projectId = projectByKey.get(task.projectKey)!;
+      const saved = await prisma.projectTask.upsert({
+        where: { projectId_key: { projectId, key: task.key } },
+        update: {
+          title: task.title,
+          status: task.status || null,
+          source: "JIRA",
+          assigneeId: employeeId,
+          isActive: true,
+        },
+        create: {
+          projectId,
+          key: task.key,
+          title: task.title,
+          status: task.status || null,
+          source: "JIRA",
+          assigneeId: employeeId,
+        },
+        select: { id: true },
+      });
+      syncedIds.push(saved.id);
+    }
+
+    // Reassigned to someone else in Jira (or finished long ago): no longer
+    // a row for this person. Their logged hours stay on their timesheets.
+    await prisma.projectTask.updateMany({
+      where: {
+        assigneeId: employeeId,
+        source: "JIRA",
+        projectId: { in: [...projectByKey.values()] },
+        id: { notIn: syncedIds },
+      },
+      data: { assigneeId: null },
+    });
+
+    return { status: "ok", count: tasks.length };
+  } catch (error) {
+    if (error instanceof JiraReconnectNeeded) return { status: "reconnect" };
+    // Never log tokens: only the kind of error
+    console.error(
+      "[jira] could not sync tasks",
+      error instanceof Error ? error.name : typeof error,
+    );
+    return { status: "error" };
+  }
 }

@@ -1,0 +1,351 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  dayOvertime,
+  formatCellHours,
+  formatDuration,
+  type GridCell,
+  type GridGroup,
+  type GridRow,
+  type GridWeek,
+  type TaskOption,
+} from "@/lib/timesheet/grid";
+import { dateParts, weekDates } from "@/lib/timesheet/week";
+import { CellEditor } from "./cell-editor";
+import { WeekChipLabel } from "./week-picker";
+
+const COLUMNS =
+  "grid grid-cols-[minmax(190px,1.7fr)_repeat(5,minmax(78px,1fr))_64px] gap-2";
+
+/**
+ * Hours by task: one row per task (and per internal category), one column
+ * per weekday. Clicking a cell opens its form right next to it; nothing else
+ * on the page changes.
+ */
+export function HoursGrid({
+  week,
+  groups,
+  dayTotals,
+  today,
+  addableTasks,
+  jiraNote,
+  onAddTask,
+}: {
+  week: GridWeek;
+  /** The week's groups, with any task rows added on this page */
+  groups: GridGroup[];
+  dayTotals: number[];
+  today: string;
+  /** Tasks that can still be added as a row */
+  addableTasks: TaskOption[];
+  /** One line about the Jira tasks, or null */
+  jiraNote: string | null;
+  onAddTask: (task: TaskOption) => void;
+}) {
+  // "<row id>|<day>" of the cell whose form is open
+  const [openCell, setOpenCell] = useState<string | null>(null);
+  const days = weekDates(week.weekStart);
+  const weekTotal = dayTotals.reduce((sum, hours) => sum + hours, 0);
+
+  /** Can this cell's hours be changed now? */
+  function canEdit(row: GridRow, cell: GridCell): boolean {
+    if (!row.ref) return false;
+    if (week.mode === "edit") return cell.date <= today;
+    if (week.mode === "corrections") return cell.returned !== null && cell.entryId !== null;
+    return false;
+  }
+
+  function footnote(row: GridRow, cell: GridCell): string {
+    if (!row.ref) return "Logged on the old calendar, so it can't be changed here.";
+    if (week.mode === "edit") return "Hours can be changed until the week is submitted.";
+    if (week.mode === "corrections") {
+      return cell.returned
+        ? "Change it, then choose Submit timesheet to send it back."
+        : "Only the days a reviewer sent back can be changed.";
+    }
+    if (week.mode === "upcoming") return "You can log time on a day once it has started.";
+    return week.chip === "Approved"
+      ? "This week is approved, so it is read only."
+      : "This week is submitted, so it is read only.";
+  }
+
+  return (
+    <section
+      aria-labelledby="hours-by-task"
+      className="glass rounded-[22px] px-5 pt-[18px] pb-5"
+    >
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="hours-by-task" className="text-ink m-0 text-[15px] font-semibold">
+          Hours by task
+        </h2>
+        <div className="flex flex-wrap items-center gap-3">
+          {jiraNote && week.mode === "edit" && (
+            <p className="text-sub m-0 text-xs">{jiraNote}</p>
+          )}
+          <WeekChipLabel chip={week.chip} />
+        </div>
+      </div>
+
+      {/* Scrolls sideways on small screens; the form opens as a sheet there */}
+      <div className="max-desktop:overflow-x-auto">
+        <div className="min-w-[720px]">
+          <div
+            className={`${COLUMNS} border-row-line items-end border-b pb-2`}
+          >
+            <span className="text-sub text-[11px]">Task</span>
+            {days.map((date) => {
+              const { weekday, day, month } = dateParts(date);
+              return (
+                <span
+                  key={date}
+                  aria-current={date === today ? "date" : undefined}
+                  className={`rounded-xl py-1.5 text-center ${date === today ? "bg-ink/6" : ""}`}
+                >
+                  <span className="text-sub block text-[11px] font-semibold tracking-[0.08em] uppercase">
+                    {weekday}
+                  </span>
+                  <span className="text-ink block text-[26px] leading-[1.1] font-bold">
+                    {day}
+                  </span>
+                  <span className="text-sub block text-[11px]">{month}</span>
+                </span>
+              );
+            })}
+            <span className="text-sub text-center text-[11px]">Total</span>
+          </div>
+
+          {groups.length === 0 && (
+            <p className="text-sub m-0 py-6 text-center text-sm">
+              No time was logged this week.
+            </p>
+          )}
+
+          {groups.map((group) => (
+            <div key={group.id}>
+              {/* Project tasks need no heading; Internal rows get one */}
+              {group.id === "internal" ? (
+                <p className="text-ink m-0 px-1 pt-4 pb-1.5 text-[12.5px] font-semibold">
+                  {group.name}
+                  <span className="text-sub ml-1.5 font-normal">{group.sub}</span>
+                </p>
+              ) : (
+                <div className="pt-3" />
+              )}
+              {group.rows.map((row) => {
+                const total = row.cells.reduce((sum, cell) => sum + cell.hours, 0);
+                return (
+                  <div key={row.id} className={`${COLUMNS} items-center py-1`}>
+                    <div className="min-w-0">
+                      <p className="text-ink m-0 text-[13px] font-medium">
+                        {row.key && (
+                          <span className="border-ink/18 text-body mr-1.5 rounded-md border px-[5px] py-px text-[10.5px] font-semibold">
+                            {row.key}
+                          </span>
+                        )}
+                        {row.title}
+                      </p>
+                      <p className="text-sub m-0 mt-0.5 text-[11px]">{row.sub}</p>
+                    </div>
+
+                    {row.cells.map((cell, day) => {
+                      const id = `${row.id}|${day}`;
+                      const isOpen = openCell === id;
+                      const editable = canEdit(row, cell);
+                      const viewable = editable || cell.hours > 0;
+                      const { weekday, day: dayNumber, month } = dateParts(cell.date);
+                      const label = `${weekday} ${dayNumber} ${month}`;
+                      return (
+                        <div key={cell.date} className="relative">
+                          <CellButton
+                            cell={cell}
+                            open={isOpen}
+                            editable={editable}
+                            viewable={viewable}
+                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${cell.returned ? ", sent back" : ""}`}
+                            onClick={() => setOpenCell(isOpen ? null : id)}
+                          />
+                          {isOpen && (
+                            <CellEditor
+                              weekStart={week.weekStart}
+                              cell={cell}
+                              rowRef={row.ref}
+                              dayLabel={label}
+                              taskLabel={row.key ? `${row.key} · ${row.title}` : row.title}
+                              groupName={group.name}
+                              otherHoursThatDay={dayTotals[day] - cell.hours}
+                              readOnly={!editable}
+                              footnote={footnote(row, cell)}
+                              alignRight={day >= 3}
+                              onClose={() => setOpenCell(null)}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    <span className="text-ink text-center text-sm font-semibold">
+                      {total ? formatCellHours(total) : "–"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+
+          {week.mode === "edit" && addableTasks.length > 0 && (
+            <AddTaskRow tasks={addableTasks} onAdd={onAddTask} />
+          )}
+
+          <div
+            className={`${COLUMNS} border-row-line mt-2 items-start border-t pt-3`}
+          >
+            <span className="text-ink font-semibold">Day total</span>
+            {dayTotals.map((hours, day) => {
+              const overtime = dayOvertime(hours);
+              return (
+                <span key={days[day]} className="text-center">
+                  <span className="text-ink block text-[15px] font-semibold">
+                    {formatCellHours(hours)}
+                  </span>
+                  {overtime > 0 && (
+                    <span className="text-danger block text-[11px] font-medium">
+                      +{formatDuration(overtime)} overtime
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+            <span className="text-ink text-center text-[15px] font-bold">
+              {formatCellHours(weekTotal)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  );
+}
+
+function CellButton({
+  cell,
+  open,
+  editable,
+  viewable,
+  ariaLabel,
+  onClick,
+}: {
+  cell: GridCell;
+  open: boolean;
+  editable: boolean;
+  viewable: boolean;
+  ariaLabel: string;
+  onClick: () => void;
+}) {
+  const empty = cell.hours === 0;
+  const base =
+    "focus-ring relative h-[46px] w-full rounded-xl text-[15px] font-semibold";
+
+  if (!viewable) {
+    // Nothing to see and nothing to change, e.g. a future day
+    return (
+      <span
+        aria-label={ariaLabel}
+        className={`${base} border-ink/8 text-sub/60 grid place-items-center border border-dashed`}
+      >
+        {empty ? "" : formatCellHours(cell.hours)}
+      </span>
+    );
+  }
+
+  const look = open
+    ? "border-2 border-ink bg-surface text-ink"
+    : empty
+      ? "border border-dashed border-ink/16 bg-ink/3 text-sub"
+      : editable || cell.returned
+        ? "border border-ink/12 bg-surface/75 text-ink"
+        : "border border-ink/8 bg-ink/4 text-ink";
+
+  return (
+    <button
+      type="button"
+      data-cell
+      aria-label={ariaLabel}
+      aria-expanded={open}
+      aria-haspopup="dialog"
+      onClick={onClick}
+      className={`${base} ${look}`}
+    >
+      {empty ? "+" : formatCellHours(cell.hours)}
+      {cell.notes.length > 0 && (
+        <span
+          aria-hidden="true"
+          className="bg-body absolute top-1.5 right-[7px] size-1.5 rounded-full"
+        />
+      )}
+    </button>
+  );
+}
+
+/** "+ Add a task": a task from one of your projects that isn't a row yet */
+function AddTaskRow({
+  tasks,
+  onAdd,
+}: {
+  tasks: TaskOption[];
+  onAdd: (task: TaskOption) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: PointerEvent) {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapper} className="relative pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="focus-ring border-ink/20 text-body min-h-11 rounded-xl border border-dashed px-3.5 text-[12.5px]"
+      >
+        + Add a task
+      </button>
+      {open && (
+        <ul className="popover-surface motion-safe:animate-popover-in absolute top-full left-0 z-50 m-0 mt-1.5 max-h-[300px] w-[340px] max-w-[calc(100vw-2rem)] list-none overflow-y-auto rounded-[18px] p-2">
+          {tasks.map((task) => (
+            <li key={task.taskId}>
+              <button
+                type="button"
+                onClick={() => {
+                  onAdd(task);
+                  setOpen(false);
+                }}
+                className="focus-ring text-ink hover:bg-ink/4 flex min-h-11 w-full flex-col justify-center rounded-xl px-2.5 py-1.5 text-left"
+              >
+                <span className="text-[13px] font-medium">
+                  {task.key ? `${task.key} · ` : ""}
+                  {task.title}
+                </span>
+                <span className="text-sub text-[11px]">{task.projectName}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

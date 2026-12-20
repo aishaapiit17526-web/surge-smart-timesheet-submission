@@ -215,3 +215,67 @@ export function isJiraIssueKey(value: unknown): value is string {
 export function jiraSourceRef(issueKey: string, date: string, start: string) {
   return `${issueKey}@${date}T${start}`;
 }
+
+/**
+ * JQL for "the tasks this person can log time to": issues assigned to them
+ * in these projects that are still open, or were finished on or after
+ * `since` (so work finished last week can still be logged).
+ */
+export function jqlForMyTasks(
+  projectKeys: string[],
+  accountId: string,
+  since: string,
+): string {
+  if (!isJiraAccountId(accountId)) throw new Error("Not a Jira account id");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error("Not a date");
+  const projects = projectKeys
+    .filter(isJiraProjectKey)
+    .map((key) => `"${key}"`)
+    .join(", ");
+  return `project in (${projects}) AND assignee = "${accountId}" AND (statusCategory != Done OR updated >= "${since}") ORDER BY key ASC`;
+}
+
+/** A Jira issue as a task row: its key, title, status and project key */
+export interface JiraTask {
+  key: string;
+  title: string;
+  status: string;
+  projectKey: string;
+}
+
+/** Jira's search result -> tasks. Issues without a key or title are skipped. */
+export function toJiraTasks(
+  issues: {
+    key?: string;
+    fields?: {
+      summary?: string;
+      status?: { name?: string };
+      project?: { key?: string };
+    };
+  }[],
+): JiraTask[] {
+  const tasks: JiraTask[] = [];
+  for (const issue of issues) {
+    if (!isJiraIssueKey(issue.key)) continue;
+    const title = issue.fields?.summary?.trim();
+    if (!title) continue;
+    tasks.push({
+      key: issue.key,
+      title: title.slice(0, 300),
+      status: issue.fields?.status?.name?.slice(0, 60) ?? "",
+      // "EDU-12" -> "EDU" when Jira doesn't send the project
+      projectKey: issue.fields?.project?.key ?? issue.key.split("-")[0],
+    });
+  }
+  return tasks;
+}
+
+/** What the timesheet says about its Jira tasks */
+export type JiraTaskSyncResult =
+  | { status: "off" }
+  | { status: "no-connectors" }
+  | { status: "not-connected" }
+  | { status: "no-jira-user" }
+  | { status: "reconnect" }
+  | { status: "error" }
+  | { status: "ok"; count: number };

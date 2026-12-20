@@ -613,6 +613,93 @@ export async function removeReturnedEntry(
 }
 
 /**
+ * Changes the hours and notes of a grid cell a reviewer sent back. Other
+ * cells stay locked. 0 hours removes the cell. The caller has checked the
+ * values (lib/timesheet/grid.ts checkCell).
+ */
+export async function correctReturnedCell(
+  db: Db,
+  employeeId: string,
+  entryId: string,
+  input: {
+    hours: number;
+    notes: { hours: number; text: string }[];
+    description: string;
+  },
+  now: Date = new Date(),
+): Promise<WorkflowResult> {
+  return run(db, async (tx) => {
+    const found = await tx.timesheetEntry.findUnique({
+      where: { id: entryId },
+      select: { timesheetId: true },
+    });
+    if (!found) throw new WorkflowError("This entry no longer exists.");
+    await lockTimesheet(tx, found.timesheetId);
+
+    const entry = await tx.timesheetEntry.findUniqueOrThrow({
+      where: { id: entryId },
+      include: { timesheet: true },
+    });
+    const returns = await openReturnsFor(tx, entryId);
+    if (
+      entry.timesheet.employeeId !== employeeId ||
+      entry.timesheet.status !== "SUBMITTED" ||
+      returns.length === 0
+    ) {
+      throw new WorkflowError(
+        "This day is locked. Only the days a reviewer sent back can be changed.",
+      );
+    }
+    const before = toFingerprintEntry(entry);
+
+    if (input.hours === 0) {
+      await tx.timesheetEntryReturn.updateMany({
+        where: { id: { in: returns.map((r) => r.id) } },
+        data: { removedAt: now, correctedAt: now },
+      });
+      await tx.timesheetEntry.delete({ where: { id: entryId } });
+      await audit(tx, now, employeeId, "TIMESHEET_ENTRY_REMOVED", entry.timesheetId, {
+        actorRole: "Employee",
+        entryId,
+        before: { ...before },
+        projectIds: [before.projectId],
+      });
+      return {};
+    }
+
+    await tx.timesheetEntryNote.deleteMany({ where: { entryId } });
+    const updated = await tx.timesheetEntry.update({
+      where: { id: entryId },
+      data: {
+        hours: input.hours,
+        description: input.description,
+        editedByUser: true,
+        notes: {
+          create: input.notes.map((note, position) => ({
+            hours: note.hours,
+            text: note.text.trim(),
+            position,
+          })),
+        },
+      },
+    });
+    await tx.timesheetEntryReturn.updateMany({
+      where: { id: { in: returns.map((r) => r.id) } },
+      data: { correctedAt: now },
+    });
+    await audit(tx, now, employeeId, "TIMESHEET_ENTRY_CORRECTED", entry.timesheetId, {
+      actorRole: "Employee",
+      weekStart: dateString(entry.timesheet.weekStart),
+      entryId,
+      before: { ...before },
+      after: { ...toFingerprintEntry(updated) },
+      projectIds: [before.projectId],
+    });
+    return {};
+  });
+}
+
+/**
  * Sends a corrected week back for review. Steps whose time didn't change
  * keep their approval; changed scopes, and the final review, open again.
  */

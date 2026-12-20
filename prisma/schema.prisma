@@ -119,6 +119,21 @@ enum EntrySource {
   OUTLOOK
 }
 
+// Time that isn't for a project task. Each is one fixed row on the
+// timesheet grid, under "Internal".
+enum InternalCategory {
+  MEETING
+  TRAINING
+  ADMIN
+  OTHER
+}
+
+// Where a project task came from: Jira, or added by the Project Manager
+enum TaskSource {
+  JIRA
+  MANUAL
+}
+
 model Department {
   id                      String                   @id @default(cuid())
   name                    String                   @unique
@@ -185,6 +200,10 @@ model EmployeeProfile {
   timesheetReturnsRequested TimesheetEntryReturn[]    @relation("TimesheetReturnRequestedBy")
   seniorReviewerFor         TimesheetSeniorReviewer[] @relation("TimesheetSeniorReviewer")
   seniorReviewersAssigned   TimesheetSeniorReviewer[] @relation("TimesheetSeniorReviewerAssignedBy")
+
+  // Timesheet grid (back-relations only, no SQL change)
+  tasksAssigned ProjectTask[] @relation("TaskAssignee")
+  tasksCreated  ProjectTask[] @relation("TaskCreatedBy")
 }
 
 // Client (Surge Global) project
@@ -209,6 +228,8 @@ model Project {
   commitments      Commitment[]
   // Timesheet approvals (back-relation only, no SQL change)
   timesheetReviews TimesheetReview[]
+  // Timesheet grid: the rows people log hours against
+  tasks            ProjectTask[]
 }
 
 // F3 creates the row; F4 sets projectRole
@@ -330,12 +351,18 @@ model TimesheetEntry {
   timesheet    Timesheet              @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
   projectId    String?
   project      Project?               @relation(fields: [projectId], references: [id])
+  // Timesheet grid: one row per task (or internal category) per day.
+  // Exactly one of taskId and category is set on grid entries. Older
+  // calendar entries have neither, and keep their start and end times.
+  taskId       String?
+  task         ProjectTask?           @relation(fields: [taskId], references: [id])
+  category     InternalCategory?
   date         DateTime               @db.Date
-  startTime    String?                @db.VarChar(5) // "09:00" (24-hour), shown on the calendar
+  startTime    String?                @db.VarChar(5) // "09:00" (24-hour), old calendar entries only
   endTime      String?                @db.VarChar(5) // "12:30"
-  hours        Decimal?               @db.Decimal(4, 2)
-  title        String                 @default("") // what the time was for, e.g. "EduTrack login page"
-  description  String // the note: optional for MANUAL entries (""), required for the others
+  hours        Decimal?               @db.Decimal(4, 2) // in 15-minute steps (0.25)
+  title        String                 @default("") // the task or category name, e.g. "EDU-1 Login page validation"
+  description  String // the notes joined together, "" when there are none
   source       EntrySource            @default(MANUAL)
   sourceRef    String?
   editedByUser Boolean                @default(false)
@@ -343,9 +370,54 @@ model TimesheetEntry {
   updatedAt    DateTime               @updatedAt
   // Timesheet approvals (back-relation only, no SQL change)
   returns      TimesheetEntryReturn[]
+  // Notes on parts of the hours, e.g. "2 h: Spinner component"
+  notes        TimesheetEntryNote[]
 
   @@unique([timesheetId, source, sourceRef])
+  @@unique([timesheetId, date, taskId])
+  @@unique([timesheetId, date, category])
+  @@index([taskId])
 }
+
+// A task people log hours against on the timesheet grid: an issue from the
+// project's Jira, or one the Project Manager added
+model ProjectTask {
+  id          String           @id @default(cuid())
+  projectId   String
+  project     Project          @relation(fields: [projectId], references: [id])
+  key         String? // the Jira issue key, e.g. "EDU-1"; null for tasks added by the PM
+  title       String
+  status      String? // e.g. "In Progress", as Jira or the PM shows it
+  source      TaskSource       @default(MANUAL)
+  // Who the task is for. Their grid shows it as a row automatically.
+  assigneeId  String?
+  assignee    EmployeeProfile? @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  createdById String?
+  createdBy   EmployeeProfile? @relation("TaskCreatedBy", fields: [createdById], references: [id])
+  // Closed tasks stay for old timesheets but can't take new hours
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  entries     TimesheetEntry[]
+
+  @@unique([projectId, key])
+  @@index([assigneeId, isActive])
+}
+
+// A note on part of a grid cell's hours. The parts never add up to more
+// than the cell's hours.
+model TimesheetEntryNote {
+  id        String         @id @default(cuid())
+  entryId   String
+  entry     TimesheetEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  hours     Decimal        @db.Decimal(4, 2)
+  text      String         @db.VarChar(500)
+  position  Int            @default(0)
+  createdAt DateTime       @default(now())
+
+  @@index([entryId])
+}
+
 
 model AuditLog {
   id         String          @id @default(cuid())

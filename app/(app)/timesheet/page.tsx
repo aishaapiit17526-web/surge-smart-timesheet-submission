@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { loadJiraSuggestions } from "@/lib/connectors/jira";
+import { syncMyJiraTasks } from "@/lib/connectors/jira";
 import { requireEmployee } from "@/lib/permissions";
-import { loadLoggableProjects, loadTimesheetWeeks } from "@/lib/timesheet/load";
+import { loadTimesheetGrid } from "@/lib/timesheet/load-grid";
 import {
   TIME_ZONE,
   isValidDate,
@@ -25,28 +25,32 @@ export default async function TimesheetPage({
   // "Today" and "now" in Sri Lanka, not the server's UTC clock
   const { today, now } = localDateTime(TIME_ZONE, new Date());
   const currentWeekStart = mondayOf(today);
-  // All at once: the database and Jira don't wait for each other
-  const [{ weeks, hasApprover }, projects, jira] = await Promise.all([
-    loadTimesheetWeeks(employee.id, currentWeekStart),
-    loadLoggableProjects(employee.id),
-    loadJiraSuggestions(employee.id, currentWeekStart),
-  ]);
+  // First bring in the person's Jira issues as task rows, then load the grid
+  const jira = await syncMyJiraTasks(employee.id, currentWeekStart);
+  const { weeks, taskOptions } = await loadTimesheetGrid(
+    employee.id,
+    currentWeekStart,
+  );
 
-  // ?week=2026-12-07 (from a notification) opens that week too
+  // ?week=2026-12-07 (from a notification) opens that week
   const week = (await searchParams).week;
   const openWeek =
-    typeof week === "string" && isValidDate(week) && mondayOf(week) === week
+    typeof week === "string" &&
+    isValidDate(week) &&
+    mondayOf(week) === week &&
+    weeks.some((item) => item.weekStart === week)
       ? week
-      : null;
+      : currentWeekStart;
 
   return (
     <TimesheetScreen
+      // A new ?week= opens that week, even if the page is already open
+      key={openWeek}
       currentWeekStart={currentWeekStart}
       today={today}
       now={now}
       weeks={weeks}
-      hasApprover={hasApprover}
-      projects={projects}
+      taskOptions={taskOptions}
       openWeek={openWeek}
       jira={jira}
     />
