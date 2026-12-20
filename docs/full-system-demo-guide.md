@@ -50,6 +50,16 @@ Nov, 6 wks = 2–6 Nov.
 instead. If someone in HR already has the Department Head role (as SG-014 does
 in Aisha's database), the seed links that person and doesn't create SG-202.
 
+**IT admin:** the team seed now provides **SG-014 Imran Hashim** (System
+Administrator, IT Operations), so the demo seed reuses him and doesn't create
+SG-205 Lahiru Bandara. SG-205 is only added where no IT admin exists.
+
+**Employee number clash in Aisha's database:** SG-014 there is Kavin Silve
+(created in the app), but the team seed uses SG-014 for Imran Hashim and
+updates existing employees by employee number. Don't run `npx prisma db seed`
+on that database until Kavin has another employee number, or Kavin becomes
+Imran Hashim. (`npm run seed:demo` only runs the team seed when it is missing.)
+
 Projects: **EDU** EduTrack Learning Portal (Technology, PM SG-003) · **FIT**
 FitPulse Member App (Technology, PM SG-004) · **CRM** Lanka Retail CRM
 Integration (Technology, PM SG-004) · **CAMP** PulseFit Launch Campaign
@@ -72,7 +82,7 @@ Department Head) · **TEA** Ceylon Tea Traders Portal (Technology, PM SG-210,
 | SG-207 | Sanjeewa Kumara | Marketing | Marketing Project Manager | Project manager | PM: CAMP | SG-206 | SG-206 | PM of one project; cross-department reviewee (Ishara) | Approvals; own this week |
 | SG-001 | Dilini Wickramasinghe | Human Resources | HR Executive | HR | — | SG-014 | SG-014 | HR employee submission; **HR oversight** of routing issues (*Waiting on others*) | Own 6 wks; Approvals |
 | SG-203 | Malsha Gunasekara | Human Resources | HR Executive | HR | — | SG-014 | SG-014 | Approved (1 wk), returned for correction (2 wks), **live** draft (this week) | This week; 2 wks |
-| SG-205 | Lahiru Bandara | IT Operations | Systems Administrator | IT admin | — | SG-204 | SG-204 | Admin account with **no** approval rights (no Time approvals item) | 1 wk (approved) |
+| SG-014 / SG-205 | Imran Hashim (team seed) or Lahiru Bandara (demo, only if no IT admin exists) | IT Operations | System Administrator | IT admin | — | SG-204 | SG-204 | Admin account with **no** approval rights (no Time approvals item) | 1 wk (approved) |
 | SG-006 | Sachini Rajapaksha | Technology | Software Engineer | Employee | EDU (Frontend), CAMP (Frontend) | SG-002 | Tharushi / Sanjeewa, then SG-002 | Calendar (team-seed weeks), cross-department team | This week (draft) |
 | SG-007 | Kavindu Jayasuriya | Technology | Software Engineer | Employee | EDU, FIT (Backend) | SG-002 | SG-003 + SG-004, then SG-002 | **Live** two-project flow; returned and resubmitted history | This week (live draft) |
 | SG-008 | Hiruni Senanayake | Technology | QA Engineer | Employee | EDU (role not set), CRM (Business Analyst) | SG-002 | SG-003 + SG-004, then SG-002 | Long working day across two projects | 5 wks |

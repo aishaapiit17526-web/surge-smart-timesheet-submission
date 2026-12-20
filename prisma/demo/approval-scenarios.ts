@@ -29,6 +29,8 @@ import {
 export const APPR_PREFIX = "demo-appr-";
 /** Resolved at run time to the head of Human Resources (whoever it is) */
 export const HR_HEAD = "@HR_HEAD";
+/** Resolved at run time to the IT admin account (the team seed's, or the demo one) */
+export const IT_ADMIN = "@IT_ADMIN";
 
 export type Row = {
   project: string | null;
@@ -173,7 +175,7 @@ export const ORGANISATION_SCENARIOS: Scenario[] = [
     ]), steps: [] },
   { key: "s26", title: "PM submitting internal departmental work only", employeeNo: "SG-003", weeksAgo: 6,
     rows: internalDay("PMO: delivery process update", "Interview panel for project coordinators", "Two interviews"), steps: [] },
-  { key: "s27", title: "System administrator's internal week, approved by the Head of IT Operations", employeeNo: "SG-205", weeksAgo: 1,
+  { key: "s27", title: "System administrator's internal week, approved by the Head of IT Operations", employeeNo: IT_ADMIN, weeksAgo: 1,
     rows: internalDay("Laptop patching and Intune policies", "Access reviews", "Quarterly access recertification"),
     steps: [{ do: "approve", by: "SG-204", scope: "internal" }] },
   { key: "s28", title: "IT support engineer's week, waiting for the Head of IT Operations", employeeNo: "SG-209", weeksAgo: 0,
@@ -289,7 +291,9 @@ export async function runScenarios(
     (await prisma.project.findMany({ select: { id: true, code: true } })).map((p) => [p.code, p.id]),
   );
   const hrHead = await hrHeadNo();
-  const resolve = (token: string) => (token === HR_HEAD ? hrHead : token);
+  const itAdmin =
+    (await prisma.employeeProfile.findFirst({ where: { systemRole: "IT_ADMIN", isActive: true }, orderBy: { employeeNo: "asc" }, select: { employeeNo: true } }))?.employeeNo ?? null;
+  const resolve = (token: string) => (token === HR_HEAD ? hrHead : token === IT_ADMIN ? itAdmin : token);
 
   const now = new Date();
   const today = localDateTime(TIME_ZONE, now).today;

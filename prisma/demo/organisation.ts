@@ -36,6 +36,8 @@ interface Person {
   heads?: string;
   /** Only created when the department has no head and no head-role member */
   onlyIfDepartmentLacksHead?: boolean;
+  /** Only created when nobody active holds this system role (e.g. the team seed's IT admin) */
+  onlyIfNoActive?: SystemRole;
   isActive?: boolean;
 }
 
@@ -44,7 +46,7 @@ export const PEOPLE: Person[] = [
   { employeeNo: "SG-202", fullName: "Shanika Herath", jobTitle: "Head of Human Resources", department: "Human Resources", systemRole: "DEPARTMENT_HEAD", heads: "Human Resources", onlyIfDepartmentLacksHead: true },
   { employeeNo: "SG-203", fullName: "Malsha Gunasekara", jobTitle: "HR Executive", department: "Human Resources", systemRole: "HR" },
   { employeeNo: "SG-204", fullName: "Chathura Rathnayake", jobTitle: "Head of IT Operations", department: "IT Operations", systemRole: "DEPARTMENT_HEAD", heads: "IT Operations" },
-  { employeeNo: "SG-205", fullName: "Lahiru Bandara", jobTitle: "Systems Administrator", department: "IT Operations", systemRole: "IT_ADMIN" },
+  { employeeNo: "SG-205", fullName: "Lahiru Bandara", jobTitle: "Systems Administrator", department: "IT Operations", systemRole: "IT_ADMIN", onlyIfNoActive: "IT_ADMIN" },
   { employeeNo: "SG-206", fullName: "Dulani Karunaratne", jobTitle: "Head of Marketing", department: "Marketing", systemRole: "DEPARTMENT_HEAD", heads: "Marketing" },
   { employeeNo: "SG-207", fullName: "Sanjeewa Kumara", jobTitle: "Marketing Project Manager", department: "Marketing", systemRole: "PROJECT_MANAGER" },
   { employeeNo: "SG-208", fullName: "Thilini Wijeratne", jobTitle: "Digital Marketing Executive", department: "Marketing", systemRole: "EMPLOYEE" },
@@ -83,7 +85,6 @@ export const PROJECTS: DemoProject[] = [
 
 /** The senior reviewer of every Department Head except their own (see guide: unresolved) */
 const SENIOR_REVIEWER_NO = "SG-201";
-const SENIOR_ASSIGNED_BY_NO = "SG-205"; // the IT admin records the configuration
 
 export interface OrgSummary {
   created: Record<string, number>;
@@ -116,6 +117,16 @@ export async function ensureOrganisation(apply: boolean, log: Log): Promise<OrgS
     if (existing) {
       kept.people++;
       continue;
+    }
+    if (person.onlyIfNoActive) {
+      const holder = await prisma.employeeProfile.findFirst({
+        where: { systemRole: person.onlyIfNoActive, isActive: true },
+        select: { employeeNo: true, fullName: true },
+      });
+      if (holder) {
+        notes.push(`${holder.employeeNo} ${holder.fullName} is already the ${person.onlyIfNoActive} account, so ${person.employeeNo} ${person.fullName} isn't needed.`);
+        continue;
+      }
     }
     if (person.onlyIfDepartmentLacksHead) {
       const dept = await prisma.department.findUnique({
@@ -234,7 +245,9 @@ export async function ensureOrganisation(apply: boolean, log: Log): Promise<OrgS
 
   // 5. Senior reviewer for every Department Head except the senior manager's own
   const senior = await prisma.employeeProfile.findUnique({ where: { employeeNo: SENIOR_REVIEWER_NO }, select: { id: true, departmentId: true } });
-  const assigner = await prisma.employeeProfile.findUnique({ where: { employeeNo: SENIOR_ASSIGNED_BY_NO }, select: { id: true } });
+  // The IT admin records the configuration (the senior reviewer if there is none)
+  const assigner =
+    (await prisma.employeeProfile.findFirst({ where: { systemRole: "IT_ADMIN", isActive: true }, orderBy: { employeeNo: "asc" }, select: { id: true } })) ?? senior;
   for (const dept of await prisma.department.findMany({ select: { id: true, name: true, headId: true, timesheetSeniorReviewer: true } })) {
     if (dept.name === "Executive Office") continue; // no approved rule: see the guide
     if (dept.timesheetSeniorReviewer) {

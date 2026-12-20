@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import type { NavIconName } from "@/lib/navigation";
 
 // Line icons from docs/design/app-layout-employee.html,
-// docs/design/f2-employees and docs/design/f3-f4-project-teams. All
+// docs/design/f2-employees, docs/design/f3-f4-project-teams and
+// docs/design/f5-f6-connectors. All
 // decorative: the text next to them carries the meaning, so they are
 // aria-hidden.
 
@@ -69,6 +70,12 @@ const NAV_ICON_PATHS: Record<NavIconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M8 12.5l2.5 2.5L16 9.5" />
+    </>
+  ),
+  requests: (
+    <>
+      <path d="M3 13l3-8h12l3 8v6H3z" />
+      <path d="M3 13h5l1 2h6l1-2h5" />
     </>
   ),
   settings: (
@@ -246,6 +253,45 @@ export function CrossIcon({ size = 15 }: SizedIconProps) {
   return (
     <Svg size={size}>
       <path d="M6 6l12 12M18 6L6 18" />
+    </Svg>
+  );
+}
+
+/** Shield with a tick: read-only access, and an approved connection */
+export function ShieldIcon({ size = 14 }: SizedIconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" />
+      <path d="M9 12l2 2 4-4" />
+    </Svg>
+  );
+}
+
+/** A clock: waiting for someone */
+export function ClockIcon({ size = 14 }: SizedIconProps) {
+  return <Svg size={size}>{NAV_ICON_PATHS.timesheet}</Svg>;
+}
+
+/** Jira (a diamond) and GitHub (a branch), as simple line icons */
+export function ConnectorIcon({
+  connector,
+  size = 21,
+}: SizedIconProps & { connector: "JIRA" | "GITHUB" }) {
+  return (
+    <Svg size={size}>
+      {connector === "JIRA" ? (
+        <>
+          <path d="M12 3l9 9-9 9-9-9z" />
+          <path d="M12 9l3 3-3 3-3-3z" />
+        </>
+      ) : (
+        <>
+          <circle cx="6" cy="6" r="2.5" />
+          <circle cx="6" cy="18" r="2.5" />
+          <circle cx="18" cy="8" r="2.5" />
+          <path d="M6 8.5v7M18 10.5c0 4-6 3-10.5 6" />
+        </>
+      )}
     </Svg>
   );
 }

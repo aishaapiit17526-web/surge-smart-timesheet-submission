@@ -60,7 +60,7 @@ Notifications reuse the app's existing in-app store (`CalendarNotification`, sho
 
 ## Database migration
 
-`prisma/migrations/20261219090000_add_timesheet_approvals` is additive only:
+`prisma/migrations/20261219150000_add_timesheet_approvals` is additive only:
 new enums `TimesheetReviewKind`, `TimesheetReviewStatus`, `TimesheetReviewerRole`;
 new tables `TimesheetReview` (one row per week and scope, unique `(timesheetId, scopeKey)`),
 `TimesheetEntryReturn` (entries sent back, with their previous values) and
