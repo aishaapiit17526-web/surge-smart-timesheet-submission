@@ -44,18 +44,6 @@ function shortRange(weekStart: string): string {
     : `${first.day} ${first.month} – ${last.day} ${last.month}`;
 }
 
-/** "This week", "Last week", "Next week", "3 weeks ago", "In 2 weeks" */
-function relativeWeek(weekStart: string, currentWeekStart: string): string {
-  const diff = Math.round(
-    (Date.parse(currentWeekStart) - Date.parse(weekStart)) /
-      (7 * 24 * 60 * 60 * 1000),
-  );
-  if (diff === 0) return "This week";
-  if (diff === 1) return "Last week";
-  if (diff === -1) return "Next week";
-  return diff > 0 ? `${diff} weeks ago` : `In ${-diff} weeks`;
-}
-
 /**
  * The date bar at the top of My timesheet: ‹ previous week, the week (click
  * it for a list of weeks by month), › next week. Under the dates it says
@@ -139,9 +127,11 @@ export function WeekPicker({
             <span className="text-base font-medium whitespace-nowrap">
               {weekRangeWithYear(selected)}
             </span>
-            <span className="text-sub text-[11px] font-medium">
-              {relativeWeek(selected, currentWeekStart)}
-            </span>
+            {selected === currentWeekStart && (
+              <span className="text-sub text-[11px] font-medium">
+                This week
+              </span>
+            )}
           </span>
           <svg
             aria-hidden="true"
