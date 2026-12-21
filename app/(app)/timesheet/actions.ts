@@ -19,6 +19,8 @@ import {
   type EntrySource,
   type NewEntryInput,
 } from "@/lib/timesheet/week";
+import { loadCommitSuggestions } from "@/lib/connectors/github";
+import type { CommitSuggestionsResult } from "@/lib/connectors/github-shared";
 import {
   categoryLabel,
   checkCell,
@@ -516,4 +518,25 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
 
   refresh();
   return { ok: true };
+}
+
+/**
+ * GitHub commits to suggest as notes for one grid cell: the signed-in
+ * person's own commits on that day that mention the task's Jira key.
+ */
+export async function getCommitSuggestions(input: {
+  taskId: string;
+  date: string;
+}): Promise<CommitSuggestionsResult> {
+  const employee = await requireEmployee();
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    typeof input.taskId !== "string" ||
+    input.taskId.length > 64 ||
+    !isValidDate(input.date)
+  ) {
+    return { status: "none" };
+  }
+  return loadCommitSuggestions(employee.id, input.taskId, input.date);
 }
