@@ -51,6 +51,47 @@
     0 8px 24px rgba(0, 0, 0, 0.06)
   );
   --sc-pop-shadow: var(--popover-shadow, var(--sc-shadow));
+  /* Clear glass: the calendar bar and the commitment type buttons */
+  --sc-bar-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.52),
+    rgba(255, 255, 255, 0.22)
+  );
+  --sc-bar-filter: blur(5px) saturate(180%);
+  --sc-bar-rim: linear-gradient(
+    165deg,
+    #ffffff,
+    rgba(255, 255, 255, 0.45) 32%,
+    rgba(120, 120, 135, 0.3) 66%,
+    #ffffff
+  );
+  --sc-bar-rim-width: 1.5px;
+  --sc-bar-shadow:
+    inset 0 9px 10px -8px rgba(255, 255, 255, 0.95),
+    inset 0 -9px 12px -9px rgba(70, 70, 90, 0.24),
+    0 12px 26px -12px rgba(30, 30, 45, 0.36), 0 1px 4px rgba(30, 30, 45, 0.14);
+  /* Whiter, because the type buttons sit on a plain panel */
+  --sc-types-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.85),
+    rgba(255, 255, 255, 0.4)
+  );
+  /* Behind the selected button of both */
+  --sc-highlight-bg: linear-gradient(
+    180deg,
+    rgba(23, 23, 30, 0.16),
+    rgba(23, 23, 30, 0.08)
+  );
+  --sc-highlight-shadow:
+    inset 0 2px 5px rgba(23, 23, 30, 0.15),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(255, 255, 255, 0.7);
+  --sc-form-bg:
+    radial-gradient(
+      420px 300px at 80% 100%,
+      rgba(255, 150, 155, 0.38),
+      rgba(255, 150, 155, 0)
+    ),
+    #f1f1f3;
   --sc-radius: 22px;
   color: var(--sc-text);
   background:
@@ -93,6 +134,19 @@
     0 1px 0 rgba(255, 255, 255, 0.03) inset,
     0 12px 32px rgba(0, 0, 0, 0.35)
   );
+  --sc-bar-bg: var(--sc-glass);
+  --sc-bar-filter: blur(26px) saturate(170%);
+  --sc-bar-rim: var(--glass-rim, transparent);
+  --sc-bar-rim-width: 1px;
+  --sc-bar-shadow: var(--sc-shadow);
+  --sc-types-bg: var(--sc-glass);
+  --sc-highlight-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18),
+    rgba(255, 255, 255, 0.1)
+  );
+  --sc-highlight-shadow: none;
+  --sc-form-bg: var(--sc-panel);
 }
 @media (prefers-color-scheme: dark) {
   :root:not(.light) .sc:not(.sc-light) {
@@ -121,6 +175,19 @@
     --sc-busy-bg: #232327;
     --sc-busy-fg: #d4d4d8;
     --sc-busy-bd: #5a5a62;
+    --sc-bar-bg: var(--sc-glass);
+    --sc-bar-filter: blur(26px) saturate(170%);
+    --sc-bar-rim: var(--glass-rim, transparent);
+    --sc-bar-rim-width: 1px;
+    --sc-bar-shadow: var(--sc-shadow);
+    --sc-types-bg: var(--sc-glass);
+    --sc-highlight-bg: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.18),
+      rgba(255, 255, 255, 0.1)
+    );
+    --sc-highlight-shadow: none;
+    --sc-form-bg: var(--sc-panel);
   }
 }
 
@@ -265,8 +332,20 @@
   -webkit-backdrop-filter: blur(26px) saturate(170%);
   backdrop-filter: blur(26px) saturate(170%);
 }
+/* Clear glass, with its own fill, rim and shadow in the light theme */
+.sc-nav,
+.sc-types {
+  background: var(--sc-bar-bg);
+  box-shadow: var(--sc-bar-shadow);
+  -webkit-backdrop-filter: var(--sc-bar-filter);
+  backdrop-filter: var(--sc-bar-filter);
+}
+.sc-types {
+  background: var(--sc-types-bg);
+}
 /* 1px gradient rim highlight, cut out with a mask */
 .sc-nav::after,
+.sc-types::after,
 .sc-panel::after {
   content: "";
   position: absolute;
@@ -285,16 +364,23 @@
   mask-composite: exclude;
   pointer-events: none;
 }
+.sc-nav::after,
+.sc-types::after {
+  padding: var(--sc-bar-rim-width);
+  background: var(--sc-bar-rim);
+}
 @supports not (
   (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
 ) {
   .sc-nav,
+  .sc-types,
   .sc-panel {
     background: var(--sc-panel);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   .sc-nav,
+  .sc-types,
   .sc-panel {
     background: var(--sc-panel);
     -webkit-backdrop-filter: none;
@@ -326,10 +412,61 @@
   border-radius: 999px;
   font-size: 14px;
 }
-.sc-seg[aria-pressed="true"] {
-  background: var(--sc-ink);
-  color: var(--sc-on-ink);
+.sc-seg[aria-pressed="true"],
+.sc-seg[aria-checked="true"] {
   font-weight: 600;
+}
+/* Keeps room for "Today", so the bar doesn't move when it says "Day" */
+.sc-seg-day::after {
+  content: "Today";
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+/* Placed by SlidingHighlight.tsx, between the glass and the buttons */
+.sc-highlight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  border-radius: 999px;
+  background: var(--sc-highlight-bg);
+  box-shadow: var(--sc-highlight-shadow);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sc-highlight[data-slide="true"] {
+    transition:
+      transform 0.36s cubic-bezier(0.3, 1.2, 0.5, 1),
+      width 0.36s cubic-bezier(0.3, 1.2, 0.5, 1);
+  }
+}
+/* Commitment type buttons: one control in the style of the calendar bar */
+.sc-types {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 18px;
+  padding: 5px;
+  border-radius: 24px;
+  box-sizing: border-box;
+}
+/* All four types fit next to each other on a 360px wide phone. The line
+   height keeps the buttons as high as in the bar. */
+@media (max-width: 480px) {
+  .sc-types {
+    gap: 2px;
+  }
+  .sc-types .sc-seg {
+    padding: 8px 7px;
+    font-size: 14px;
+    line-height: 24px;
+  }
 }
 .sc-select {
   appearance: none;
@@ -850,6 +987,19 @@
   margin: 0;
   font-size: 21px;
   letter-spacing: -0.01em;
+}
+/* "Create new commitment" and "Edit commitment" (the details dialog keeps
+   the plain .sc-dialog) */
+.sc-form {
+  background: var(--sc-form-bg);
+}
+.sc-form h2 {
+  font-size: 26px;
+  font-weight: 300;
+}
+.sc-form .sc-field,
+.sc-form .sc-rem {
+  margin-bottom: 18px;
 }
 .sc-dialog-head {
   display: flex;

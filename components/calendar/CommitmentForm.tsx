@@ -30,14 +30,9 @@ import {
   type Detail,
   type Scopes,
 } from "./api";
+import { PeoplePicker, type PickerPerson } from "./PeoplePicker";
 import { ReminderEditor } from "./ReminderEditor";
-
-interface Person {
-  id: string;
-  fullName: string;
-  jobTitle: string;
-  projectRole: string | null;
-}
+import { SlidingHighlight } from "./SlidingHighlight";
 
 export interface FormSeed {
   category: Category;
@@ -121,7 +116,7 @@ export function CommitmentForm({
   const [meetingUrl, setMeetingUrl] = useState(editing?.meetingUrl ?? "");
   const [peopleState, setPeopleState] = useState<{
     key: string;
-    people: Person[];
+    people: PickerPerson[];
   } | null>(null);
   const [wholeGroup, setWholeGroup] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(
@@ -159,7 +154,7 @@ export function CommitmentForm({
       category,
       ...(effectiveScope ? { scopeId: effectiveScope } : {}),
     });
-    api<{ people: Person[] }>(`/people?${qs}`)
+    api<{ people: PickerPerson[] }>(`/people?${qs}`)
       .then((r) => {
         if (cancelled) return;
         setPeopleState({ key: peopleKey, people: r.people });
@@ -181,8 +176,13 @@ export function CommitmentForm({
   const selfEligible =
     !!people?.some((p) => p.id === meId) || category === "DEPARTMENT";
   const others = (people ?? []).filter((p) => p.id !== meId);
+  // Also when the people picked one by one turn out to be everyone, e.g.
+  // after the project changes
+  const everyone =
+    wholeGroup ||
+    (others.length > 0 && others.every((p) => selected.has(p.id)));
   const attendeeCount =
-    (wholeGroup
+    (everyone
       ? others.length
       : [...selected].filter((id) => id !== meId).length) +
     (includeMyself && selfEligible ? 1 : 0);
@@ -195,8 +195,8 @@ export function CommitmentForm({
     allDay ? null : startTime,
     allDay ? null : endTime,
     allDay && reservesWholeDay,
-    wholeGroup,
-    [...selected].sort(),
+    everyone,
+    everyone ? [] : [...selected].sort(),
     includeMyself,
   ]);
   const warning = warnedFor === bookingKey && conflicts.length > 0;
@@ -262,8 +262,11 @@ export function CommitmentForm({
             projectId: category === "PROJECT" ? effectiveScope : undefined,
             departmentId:
               category === "DEPARTMENT" ? effectiveScope : undefined,
-            participantIds: [...selected].filter((id) => id !== meId),
-            wholeGroup,
+            // The server adds the whole group itself
+            participantIds: everyone
+              ? []
+              : [...selected].filter((id) => id !== meId),
+            wholeGroup: everyone,
             includeMyself: includeMyself && selfEligible,
             reminderOffsets: reminders,
           },
@@ -298,7 +301,7 @@ export function CommitmentForm({
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form
-        className="sc-dialog"
+        className="sc-dialog sc-form"
         role="dialog"
         aria-modal="true"
         aria-labelledby="sc-form-title"
@@ -380,18 +383,18 @@ export function CommitmentForm({
 
         {!editing && allowed.length > 1 && (
           <div
-            className="sc-pills"
+            className="sc-types"
             role="radiogroup"
             aria-label="Commitment type"
-            style={{ marginBottom: 14 }}
           >
+            <SlidingHighlight selected={category} />
             {allowed.map((c) => (
               <button
                 key={c}
                 type="button"
                 role="radio"
                 aria-checked={category === c}
-                className="sc-pill"
+                className="sc-seg"
                 onClick={() => {
                   setCategory(c);
                   setScopeId("");
@@ -522,45 +525,27 @@ export function CommitmentForm({
 
         {!editing && organisational && (
           <div className="sc-field">
-            <span>Add to calendars of</span>
+            <span id="sc-people-label">Add to calendars of</span>
             {people === null ? (
               <p className="sc-note">Loading eligible people…</p>
             ) : others.length === 0 && !selfEligible ? (
               <p className="sc-note">Nobody is eligible in this scope.</p>
             ) : (
-              <div className="sc-pills" role="group" aria-label="Participants">
-                <button
-                  type="button"
-                  className="sc-pill"
-                  aria-pressed={wholeGroup}
-                  onClick={() => setWholeGroup(!wholeGroup)}
-                >
-                  Everyone{" "}
-                  {category === "COMPANY"
+              <PeoplePicker
+                labelId="sc-people-label"
+                everyoneLabel={`Everyone ${
+                  category === "COMPANY"
                     ? "at the company"
-                    : `on ${scopeName ?? "this scope"}`}
-                </button>
-                {!wholeGroup &&
-                  others.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="sc-pill"
-                      aria-pressed={selected.has(p.id)}
-                      title={p.projectRole ?? p.jobTitle}
-                      onClick={() =>
-                        setSelected((s) => {
-                          const n = new Set(s);
-                          if (n.has(p.id)) n.delete(p.id);
-                          else n.add(p.id);
-                          return n;
-                        })
-                      }
-                    >
-                      {p.fullName}
-                    </button>
-                  ))}
-              </div>
+                    : `on ${scopeName ?? "this scope"}`
+                }`}
+                people={others}
+                everyone={everyone}
+                selected={selected}
+                onChange={(all, chosen) => {
+                  setWholeGroup(all);
+                  setSelected(chosen);
+                }}
+              />
             )}
             {selfEligible && (
               <label className="sc-check" style={{ marginTop: 10 }}>

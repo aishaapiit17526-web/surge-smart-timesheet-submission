@@ -35,6 +35,7 @@ import { MonthGrid, TeamGrid, TimeGrid, type TeamRow } from "./CalendarViews";
 import { CommitmentDetails } from "./CommitmentDetails";
 import { CommitmentForm, defaultTimes, type FormSeed } from "./CommitmentForm";
 import { NotificationBell } from "./Notifications";
+import { SlidingHighlight } from "./SlidingHighlight";
 import "./calendar.css";
 
 const MONTHS = [
@@ -52,10 +53,8 @@ const MONTHS = [
   "December",
 ];
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
-// The single-day view is labelled "Today": choosing it always opens today's
-// date (also when already in that view), so no separate Today button is needed.
-// Known edge case: after moving to another date with the arrows or the date
-// picker, the tab still reads "Today" while showing that other date.
+// The single-day view opens the selected date. Its button says "Today" while
+// that is today's date, and "Day" for any other date.
 const MODES: { value: ViewMode; label: string }[] = [
   { value: "day", label: "Today" },
   { value: "workweek", label: "Work week" },
@@ -448,18 +447,16 @@ function CalendarScreen() {
             ›
           </button>
           <span className="sc-divider" />
+          <SlidingHighlight selected={mode} />
           {MODES.map((m) => (
             <button
               key={m.value}
               type="button"
-              className="sc-seg"
+              className={m.value === "day" ? "sc-seg sc-seg-day" : "sc-seg"}
               aria-pressed={mode === m.value}
-              onClick={() => {
-                change(() => setMode(m.value));
-                if (m.value === "day") setDate(today);
-              }}
+              onClick={() => change(() => setMode(m.value))}
             >
-              {m.label}
+              {m.value === "day" && date !== today ? "Day" : m.label}
             </button>
           ))}
           {picker && (
