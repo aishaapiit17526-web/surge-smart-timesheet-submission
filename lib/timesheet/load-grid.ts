@@ -57,11 +57,15 @@ type TaskInfo = {
   key: string | null;
   title: string;
   status: string | null;
-  source: "JIRA" | "MANUAL";
+  source: "JIRA" | "MANUAL" | "CALENDAR";
   projectId: string;
 };
 
-function taskSub(task: TaskInfo): string {
+function taskSub(task: TaskInfo, projectName: string | undefined): string {
+  // One "Project meetings" row per project, so say which project
+  if (task.source === "CALENDAR") {
+    return projectName ? `${projectName} · from the calendar` : "From the calendar";
+  }
   const from = task.source === "JIRA" ? "Jira" : "Added by the PM";
   return task.status ? `${from} · ${task.status}` : from;
 }
@@ -260,7 +264,7 @@ export async function loadTimesheetGrid(
             ref: { taskId: task.id },
             key: task.key,
             title: task.title,
-            sub: taskSub(task),
+            sub: taskSub(task, projectInfo.get(task.projectId)?.name),
             cells: emptyCells(days),
           },
         };
@@ -298,6 +302,7 @@ export async function loadTimesheetGrid(
       const notes: CellNote[] = entry.notes.map((note) => ({
         hours: Number(note.hours),
         text: note.text,
+        commitmentId: note.commitmentId,
       }));
 
       let row: GridRow;

@@ -213,6 +213,11 @@ export function CheckIcon({ size = 18 }: SizedIconProps) {
   );
 }
 
+/** The calendar outline at any size, e.g. hours that came from the calendar */
+export function CalendarIcon({ size = 18 }: SizedIconProps) {
+  return <Svg size={size}>{NAV_ICON_PATHS.calendar}</Svg>;
+}
+
 /** The "people" outline at any size, e.g. the unassigned-people callout */
 export function PeopleIcon({ size = 19 }: SizedIconProps) {
   return <Svg size={size}>{NAV_ICON_PATHS.people}</Svg>;

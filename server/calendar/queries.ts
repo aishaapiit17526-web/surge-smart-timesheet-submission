@@ -124,11 +124,7 @@ export async function myCalendar(
   end: Date,
 ): Promise<CalendarItem[]> {
   const now = Date.now();
-  const projectIds = new Set([
-    ...actor.memberProjectIds,
-    ...actor.managedProjectIds,
-    ...actor.headedDeptProjectIds,
-  ]);
+  const projectIds = myCalendarProjectIds(actor);
   const rows = await prisma.commitmentParticipant.findMany({
     where: {
       employeeId: actor.employeeId,
@@ -163,20 +159,7 @@ export async function myCalendar(
     orderBy: { commitment: { startsAt: "asc" } },
   });
   return rows
-    .filter(({ commitment: c }) => {
-      // Removed project members / department movers lose FUTURE access only.
-      if (c.endsAt.getTime() <= now || c.createdById === actor.employeeId)
-        return true;
-      if (c.category === "PROJECT")
-        return !!c.projectId && projectIds.has(c.projectId);
-      if (c.category === "DEPARTMENT") {
-        return (
-          c.departmentId === actor.departmentId ||
-          c.departmentId === actor.headedDepartmentId
-        );
-      }
-      return true;
-    })
+    .filter(({ commitment: c }) => stillOnMyCalendar(actor, c, projectIds, now))
     .map(({ commitment: c, status, isOrganiser }) => ({
       id: c.id,
       busy: false,
@@ -191,6 +174,43 @@ export async function myCalendar(
       myStatus: status,
       isOrganiser,
     }));
+}
+
+/**
+ * Removed project members / department movers lose FUTURE access only, so a
+ * participant row alone isn't enough for a commitment that hasn't ended.
+ */
+export function stillOnMyCalendar(
+  actor: Pick<Actor, "employeeId" | "departmentId" | "headedDepartmentId">,
+  c: {
+    endsAt: Date;
+    createdById: string;
+    category: Category;
+    projectId: string | null;
+    departmentId: string | null;
+  },
+  /** The actor's member, managed and headed-department project ids */
+  projectIds: ReadonlySet<string>,
+  now: number,
+): boolean {
+  if (c.endsAt.getTime() <= now || c.createdById === actor.employeeId) return true;
+  if (c.category === "PROJECT") return !!c.projectId && projectIds.has(c.projectId);
+  if (c.category === "DEPARTMENT") {
+    return (
+      c.departmentId === actor.departmentId ||
+      c.departmentId === actor.headedDepartmentId
+    );
+  }
+  return true;
+}
+
+/** The project ids whose commitments stay on an actor's own calendar */
+export function myCalendarProjectIds(actor: Actor): Set<string> {
+  return new Set([
+    ...actor.memberProjectIds,
+    ...actor.managedProjectIds,
+    ...actor.headedDeptProjectIds,
+  ]);
 }
 
 /* ───────────────────────────── team views ───────────────────────────── */

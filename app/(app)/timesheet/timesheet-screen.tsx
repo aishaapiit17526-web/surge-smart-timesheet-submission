@@ -3,13 +3,15 @@
 import {
   startTransition,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   useTransition,
 } from "react";
-import { TickIcon } from "@/components/layout/icons";
+import { CalendarIcon, TickIcon } from "@/components/layout/icons";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
+import { isAddable, type CalendarItem } from "@/lib/timesheet/calendar-suggestions";
 import {
   STANDARD_WEEK_HOURS,
   formatCellHours,
@@ -27,6 +29,7 @@ import {
   weekRangeLabel,
 } from "@/lib/timesheet/week";
 import { recallWeek, resubmitTimesheet, submitTimesheet } from "./actions";
+import { CalendarPane } from "./calendar-pane";
 import { HoursGrid } from "./hours-grid";
 import { SubmitQuestion } from "./submit-question";
 import { WeekPicker } from "./week-picker";
@@ -36,6 +39,8 @@ import { WeekToast, type WeekToastContent } from "./week-toast";
  * My timesheet: one week at a time as a grid of tasks and days. The date
  * bar at the top moves between weeks. Saving goes through the Server
  * Actions in actions.ts, which then reload `weeks` from the server.
+ * The calendar button opens the person's calendar for the same week beside
+ * the grid (below 1200px wide, over it), to add meetings to the timesheet.
  */
 export function TimesheetScreen({
   currentWeekStart,
@@ -43,6 +48,7 @@ export function TimesheetScreen({
   now,
   weeks,
   taskOptions,
+  calendar,
   openWeek,
   jira,
 }: {
@@ -53,6 +59,8 @@ export function TimesheetScreen({
   weeks: GridWeek[];
   /** Tasks on the person's projects that can be added as rows */
   taskOptions: TaskOption[];
+  /** The person's calendar per week, or null if it couldn't be loaded */
+  calendar: Record<string, CalendarItem[]> | null;
   /** The week to show first */
   openWeek: string;
   /** How bringing in the person's Jira tasks went */
@@ -75,6 +83,13 @@ export function TimesheetScreen({
   const toastClose = useRef<HTMLButtonElement>(null);
   // The week whose button was used, until focus has moved on from it
   const moveFocusFor = useRef<string | null>(null);
+
+  // The calendar beside the grid, and the meetings picked in it
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [focusedItem, setFocusedItem] = useState<string | null>(null);
+  const calendarId = useId();
+  const calendarButton = useRef<HTMLButtonElement>(null);
 
   const week = weeks.find((item) => item.weekStart === selected) ?? weeks[0];
   const groups = withAddedTasks(week, addedTasks[week.weekStart] ?? []);
@@ -127,10 +142,40 @@ export function TimesheetScreen({
     [],
   );
 
+  const calendarItems = calendar ? (calendar[week.weekStart] ?? []) : null;
+  const calendarLocked = calendarLockedReason(week);
+  const selectedMeetings = calendarLocked === null ? picked : [];
+  const readyCount =
+    calendarLocked === null
+      ? (calendarItems ?? []).filter((item) => item.state === "ready").length
+      : 0;
+  // Cells the picked (or looked-at) meetings go to: "<row id>|<date>"
+  const highlight = new Set(
+    (calendarItems ?? [])
+      .filter(
+        (item) =>
+          (selectedMeetings.includes(item.id) && isAddable(item)) || item.id === focusedItem,
+      )
+      .flatMap((item) => {
+        const target = item.target;
+        if (!target) return [];
+        if (target.kind === "category") return [`cat:${target.category}|${item.date}`];
+        return target.taskId ? [`task:${target.taskId}|${item.date}`] : [];
+      }),
+  );
+
   function selectWeek(weekStart: string) {
     setSelected(weekStart);
     setMessage("");
     setToast(null);
+    setPicked([]);
+    setFocusedItem(null);
+  }
+
+  function closeCalendar() {
+    setCalendarOpen(false);
+    setFocusedItem(null);
+    calendarButton.current?.focus();
   }
 
   function closeQuestion() {
@@ -150,8 +195,11 @@ export function TimesheetScreen({
           : await submitTimesheet(week.weekStart);
       // In a transition, so it shows together with the reloaded week
       startTransition(() => {
-        if (result.ok) setToast({ kind: "submitted", weekStart: week.weekStart });
-        else setMessage(result.error);
+        if (result.ok) {
+          setPicked([]);
+          setFocusedItem(null);
+          setToast({ kind: "submitted", weekStart: week.weekStart });
+        } else setMessage(result.error);
       });
     });
   }
@@ -182,171 +230,231 @@ export function TimesheetScreen({
 
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sub m-0 text-xs">Weekly timesheet</p>
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="font-heading text-ink desktop:text-[36px] m-0 mt-2 text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] outline-none"
-          >
-            My timesheet,{" "}
-            <span className="font-light">{weekRangeLabel(week.weekStart)}.</span>
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {canSubmit && (
-            <button
-              ref={submitButton}
-              type="button"
-              onClick={() => {
-                if (!submitting) setAsking(true);
-              }}
-              disabled={total === 0}
-              // Not `disabled` while submitting: that would lose the focus
-              aria-disabled={submitting || undefined}
-              className="focus-ring bg-brand-strong shadow-button-red inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-[22px] text-sm font-semibold text-white disabled:opacity-60 aria-disabled:opacity-60"
-            >
-              {submitting && <Spinner />}
-              {submitting ? "Submitting…" : "Submit timesheet"}
-            </button>
-          )}
-          {week.mode === "readonly" && (
-            <span className="text-ink dark:bg-surface inline-flex min-h-12 items-center gap-2 rounded-full bg-white px-[18px] text-sm font-semibold shadow-[inset_0_0_0_1px_#cfcdd2] dark:shadow-[inset_0_0_0_1px_var(--field-border)]">
-              {recalling ? (
-                <>
-                  <Spinner />
-                  Recalling…
-                </>
-              ) : (
-                <>
-                  <span className="dark:text-status-active-text text-[#17703d]">
-                    <TickIcon size={16} strokeWidth={2.6} />
-                  </span>
-                  {week.chip === "Approved" ? "Approved" : "Submitted"}
-                </>
-              )}
-            </span>
-          )}
-          {week.canRecall && (
-            <button
-              ref={recallButton}
-              type="button"
-              onClick={recall}
-              aria-disabled={recalling || undefined}
-              className="focus-ring text-ink dark:border-field-border min-h-12 rounded-full border border-[#bdbbc0] px-[18px] text-sm font-semibold aria-disabled:opacity-60"
-            >
-              Recall
-            </button>
-          )}
-          <WeekPicker
-            weeks={weeks}
-            currentWeekStart={currentWeekStart}
-            selected={week.weekStart}
-            onSelect={selectWeek}
-          />
-        </div>
-      </header>
-
-      <p role="status" className="text-sub m-0 min-h-0 text-sm empty:hidden">
-        {message}
-      </p>
-
-      {dueWeeks.length > 0 && (
-        <section
-          aria-label="Reminders"
-          className="glass border-brand flex flex-col gap-2 rounded-[18px] border-l-4 px-5 py-3.5"
-        >
-          {dueWeeks.map((due) => (
-            <div key={due.weekStart} className="flex flex-wrap items-center gap-3">
-              <p className="text-ink m-0 min-w-0 flex-1 text-sm">
-                <span className="font-semibold">
-                  Your timesheet for {weekRangeLabel(due.weekStart)} isn&apos;t submitted.
-                </span>{" "}
-                <span className="text-body">Please submit it for approval.</span>
-              </p>
-              {due.weekStart !== week.weekStart && (
+      {/* data-calendar-split also turns the sidebar into icons (app/globals.css) */}
+      <div
+        data-calendar-split={calendarOpen ? "" : undefined}
+        className={
+          calendarOpen
+            ? "wide:grid wide:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)] wide:items-start gap-5"
+            : undefined
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-[22px]">
+          <header className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-sub m-0 text-xs">Weekly timesheet</p>
+              <h1
+                ref={heading}
+                tabIndex={-1}
+                className="font-heading text-ink desktop:text-[36px] m-0 mt-2 text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] outline-none"
+              >
+                My timesheet,{" "}
+                <span className="font-light">{weekRangeLabel(week.weekStart)}.</span>
+              </h1>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {canSubmit && (
                 <button
+                  ref={submitButton}
                   type="button"
-                  onClick={() => selectWeek(due.weekStart)}
-                  className="focus-ring bg-ink text-background h-9 rounded-full px-4 text-sm font-semibold"
+                  onClick={() => {
+                    if (!submitting) setAsking(true);
+                  }}
+                  disabled={total === 0}
+                  // Not `disabled` while submitting: that would lose the focus
+                  aria-disabled={submitting || undefined}
+                  className="focus-ring bg-brand-strong shadow-button-red inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-[22px] text-sm font-semibold text-white disabled:opacity-60 aria-disabled:opacity-60"
                 >
-                  Open week
+                  {submitting && <Spinner />}
+                  {submitting ? "Submitting…" : "Submit timesheet"}
                 </button>
               )}
+              {week.mode === "readonly" && (
+                <span className="text-ink dark:bg-surface inline-flex min-h-12 items-center gap-2 rounded-full bg-white px-[18px] text-sm font-semibold shadow-[inset_0_0_0_1px_#cfcdd2] dark:shadow-[inset_0_0_0_1px_var(--field-border)]">
+                  {recalling ? (
+                    <>
+                      <Spinner />
+                      Recalling…
+                    </>
+                  ) : (
+                    <>
+                      <span className="dark:text-status-active-text text-[#17703d]">
+                        <TickIcon size={16} strokeWidth={2.6} />
+                      </span>
+                      {week.chip === "Approved" ? "Approved" : "Submitted"}
+                    </>
+                  )}
+                </span>
+              )}
+              {week.canRecall && (
+                <button
+                  ref={recallButton}
+                  type="button"
+                  onClick={recall}
+                  aria-disabled={recalling || undefined}
+                  className="focus-ring text-ink dark:border-field-border min-h-12 rounded-full border border-[#bdbbc0] px-[18px] text-sm font-semibold aria-disabled:opacity-60"
+                >
+                  Recall
+                </button>
+              )}
+              <WeekPicker
+                weeks={weeks}
+                currentWeekStart={currentWeekStart}
+                selected={week.weekStart}
+                onSelect={selectWeek}
+              />
+              <button
+                ref={calendarButton}
+                type="button"
+                aria-expanded={calendarOpen}
+                aria-controls={calendarOpen ? calendarId : undefined}
+                aria-label={
+                  calendarOpen
+                    ? "Close calendar"
+                    : readyCount > 0
+                      ? `Open calendar, ${readyCount} accepted ${readyCount === 1 ? "meeting" : "meetings"} not on your timesheet`
+                      : "Open calendar"
+                }
+                title={calendarOpen ? "Close calendar" : "Open calendar beside your timesheet"}
+                onClick={() => (calendarOpen ? closeCalendar() : setCalendarOpen(true))}
+                className={`focus-ring relative grid size-12 flex-none place-items-center rounded-full border ${
+                  calendarOpen
+                    ? "bg-ink text-background border-ink"
+                    : "border-ink/10 bg-surface/80 text-ink"
+                }`}
+              >
+                <CalendarIcon size={21} />
+                {!calendarOpen && readyCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="bg-badge-bg text-badge-text absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-semibold"
+                  >
+                    {readyCount}
+                  </span>
+                )}
+              </button>
             </div>
-          ))}
-        </section>
-      )}
+          </header>
 
-      <div className="glass flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[22px] px-5 py-4">
-        <p className="m-0">
-          <span className="text-ink text-[30px] font-semibold">
-            {formatCellHours(total)}
-          </span>{" "}
-          <span className="text-sub">of {target} hours</span>
-        </p>
-        <div
-          aria-hidden="true"
-          className="bg-ink/8 flex h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full"
-        >
-          <div
-            className="bg-ink h-full"
-            style={{
-              width: `${total > 0 || target > 0 ? (Math.min(total, target) / Math.max(total, target)) * 100 : 0}%`,
-            }}
-          />
-          {total > target && (
-            <div
-              className="bg-brand h-full"
-              style={{
-                width: `${((total - target) / total) * 100}%`,
-              }}
-            />
-          )}
-        </div>
-        {overtime > 0 && (
-          <span className="bg-danger-bg text-danger rounded-full px-3 py-1 text-xs font-semibold">
-            {formatDuration(overtime)} overtime
-          </span>
-        )}
-        {target < STANDARD_WEEK_HOURS && (
-          <p className="text-sub m-0 w-full text-sm">
-            {STANDARD_WEEK_HOURS - target} hours fewer this week:{" "}
-            {week.nonWorkingDays
-              .map((d) => `${shortDate(d.date)} ${d.names.join(" · ")}`)
-              .join(", ")}
-            . You can still log time on these days.
+          <p role="status" className="text-sub m-0 min-h-0 text-sm empty:hidden">
+            {message}
           </p>
+
+          {dueWeeks.length > 0 && (
+            <section
+              aria-label="Reminders"
+              className="glass border-brand flex flex-col gap-2 rounded-[18px] border-l-4 px-5 py-3.5"
+            >
+              {dueWeeks.map((due) => (
+                <div key={due.weekStart} className="flex flex-wrap items-center gap-3">
+                  <p className="text-ink m-0 min-w-0 flex-1 text-sm">
+                    <span className="font-semibold">
+                      Your timesheet for {weekRangeLabel(due.weekStart)} isn&apos;t submitted.
+                    </span>{" "}
+                    <span className="text-body">Please submit it for approval.</span>
+                  </p>
+                  {due.weekStart !== week.weekStart && (
+                    <button
+                      type="button"
+                      onClick={() => selectWeek(due.weekStart)}
+                      className="focus-ring bg-ink text-background h-9 rounded-full px-4 text-sm font-semibold"
+                    >
+                      Open week
+                    </button>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+
+          <div className="glass flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[22px] px-5 py-4">
+            <p className="m-0">
+              <span className="text-ink text-[30px] font-semibold">
+                {formatCellHours(total)}
+              </span>{" "}
+              <span className="text-sub">of {target} hours</span>
+            </p>
+            <div
+              aria-hidden="true"
+              className="bg-ink/8 flex h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full"
+            >
+              <div
+                className="bg-ink h-full"
+                style={{
+                  width: `${total > 0 || target > 0 ? (Math.min(total, target) / Math.max(total, target)) * 100 : 0}%`,
+                }}
+              />
+              {total > target && (
+                <div
+                  className="bg-brand h-full"
+                  style={{
+                    width: `${((total - target) / total) * 100}%`,
+                  }}
+                />
+              )}
+            </div>
+            {overtime > 0 && (
+              <span className="bg-danger-bg text-danger rounded-full px-3 py-1 text-xs font-semibold">
+                {formatDuration(overtime)} overtime
+              </span>
+            )}
+            {target < STANDARD_WEEK_HOURS && (
+              <p className="text-sub m-0 w-full text-sm">
+                {STANDARD_WEEK_HOURS - target} hours fewer this week:{" "}
+                {week.nonWorkingDays
+                  .map((d) => `${shortDate(d.date)} ${d.names.join(" · ")}`)
+                  .join(", ")}
+                . You can still log time on these days.
+              </p>
+            )}
+          </div>
+
+          <HoursGrid
+            key={week.weekStart}
+            week={week}
+            groups={groups}
+            dayTotals={dayTotals}
+            today={today}
+            addableTasks={addableTasks}
+            jiraNote={jiraNote(jira)}
+            highlight={highlight}
+            compact={calendarOpen}
+            onAddTask={(task) =>
+              setAddedTasks({
+                ...addedTasks,
+                [week.weekStart]: [...(addedTasks[week.weekStart] ?? []), task],
+              })
+            }
+          />
+
+          {week.returnNotes.map((note, index) => (
+            <p
+              key={index}
+              role="note"
+              className="border-ink/8 bg-surface/55 text-body m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 rounded-[14px] border px-4 py-3 text-[12.5px]"
+            >
+              <b className="text-ink font-semibold">Returned by {note.by}</b>
+              <span>{note.reason}</span>
+            </p>
+          ))}
+        </div>
+
+        {calendarOpen && (
+          <CalendarPane
+            key={week.weekStart}
+            id={calendarId}
+            weekStart={week.weekStart}
+            items={calendarItems}
+            today={today}
+            lockedReason={calendarLocked}
+            selected={selectedMeetings}
+            onSelectedChange={setPicked}
+            focusedId={focusedItem}
+            onFocus={setFocusedItem}
+            onClose={closeCalendar}
+          />
         )}
       </div>
-
-      <HoursGrid
-        key={week.weekStart}
-        week={week}
-        groups={groups}
-        dayTotals={dayTotals}
-        today={today}
-        addableTasks={addableTasks}
-        jiraNote={jiraNote(jira)}
-        onAddTask={(task) =>
-          setAddedTasks({
-            ...addedTasks,
-            [week.weekStart]: [...(addedTasks[week.weekStart] ?? []), task],
-          })
-        }
-      />
-
-      {week.returnNotes.map((note, index) => (
-        <p
-          key={index}
-          role="note"
-          className="border-ink/8 bg-surface/55 text-body m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 rounded-[14px] border px-4 py-3 text-[12.5px]"
-        >
-          <b className="text-ink font-semibold">Returned by {note.by}</b>
-          <span>{note.reason}</span>
-        </p>
-      ))}
 
       <SubmitQuestion
         open={asking}
@@ -372,6 +480,22 @@ function Spinner() {
       className="size-4 flex-none rounded-full border-2 border-current/25 border-t-current motion-safe:animate-spin"
     />
   );
+}
+
+/** Why calendar time can't be added to a week, or null when it can */
+function calendarLockedReason(week: GridWeek): string | null {
+  switch (week.mode) {
+    case "edit":
+      return null;
+    case "upcoming":
+      return "This week hasn't started yet. Meetings can be added once they're over.";
+    case "corrections":
+      return "This week is in review, so calendar time can't be added. Only the days a reviewer sent back can be changed.";
+    default:
+      return week.chip === "Approved"
+        ? "This week is approved, so calendar time can't be added."
+        : "This week is submitted, so calendar time can't be added.";
+  }
 }
 
 /** The week's groups, with rows for tasks added on the page (empty cells) */

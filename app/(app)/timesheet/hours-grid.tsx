@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LockIcon } from "@/components/layout/icons";
+import { CalendarIcon, LockIcon } from "@/components/layout/icons";
 import {
   dayOvertime,
   formatCellHours,
@@ -18,6 +18,9 @@ import { WeekChipLabel } from "./week-picker";
 
 const COLUMNS =
   "grid grid-cols-[minmax(190px,1.7fr)_repeat(5,minmax(78px,1fr))_64px] gap-2";
+/** Narrower columns while the calendar is beside the grid (1200px and wider) */
+const COMPACT_COLUMNS =
+  "grid grid-cols-[minmax(190px,1.7fr)_repeat(5,minmax(78px,1fr))_64px] wide:grid-cols-[minmax(130px,1.3fr)_repeat(5,minmax(58px,1fr))_48px] gap-2";
 
 /**
  * Hours by task: one row per task (and per internal category), one column
@@ -31,6 +34,8 @@ export function HoursGrid({
   today,
   addableTasks,
   jiraNote,
+  highlight,
+  compact,
   onAddTask,
 }: {
   week: GridWeek;
@@ -42,8 +47,13 @@ export function HoursGrid({
   addableTasks: TaskOption[];
   /** One line about the Jira tasks, or null */
   jiraNote: string | null;
+  /** Cells meetings picked in the calendar would go to: "<row id>|<date>" */
+  highlight: Set<string>;
+  /** The calendar is open beside the grid */
+  compact: boolean;
   onAddTask: (task: TaskOption) => void;
 }) {
+  const columns = compact ? COMPACT_COLUMNS : COLUMNS;
   // "<row id>|<day>" of the cell whose form is open
   const [openCell, setOpenCell] = useState<string | null>(null);
   const days = weekDates(week.weekStart);
@@ -94,9 +104,9 @@ export function HoursGrid({
 
       {/* Scrolls sideways on small screens; the form opens as a sheet there */}
       <div className="max-desktop:overflow-x-auto">
-        <div className="min-w-[720px]">
+        <div className={compact ? "wide:min-w-[520px] min-w-[720px]" : "min-w-[720px]"}>
           <div
-            className={`${COLUMNS} border-row-line items-end border-b pb-2`}
+            className={`${columns} border-row-line items-end border-b pb-2`}
           >
             <span className="text-sub text-[11px]">Task</span>
             {days.map((date) => {
@@ -147,7 +157,7 @@ export function HoursGrid({
               {group.rows.map((row) => {
                 const total = row.cells.reduce((sum, cell) => sum + cell.hours, 0);
                 return (
-                  <div key={row.id} className={`${COLUMNS} items-center py-1`}>
+                  <div key={row.id} className={`${columns} items-center py-1`}>
                     <div className="min-w-0">
                       <p className="text-ink m-0 text-[13px] font-medium">
                         {row.key && (
@@ -172,9 +182,10 @@ export function HoursGrid({
                           <CellButton
                             cell={cell}
                             open={isOpen}
+                            highlighted={highlight.has(`${row.id}|${cell.date}`)}
                             editable={editable}
                             viewable={viewable}
-                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${cell.returned ? ", sent back" : ""}`}
+                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${calendarNote(cell)}${cell.returned ? ", sent back" : ""}`}
                             onClick={() => setOpenCell(isOpen ? null : id)}
                           />
                           {isOpen && (
@@ -210,7 +221,7 @@ export function HoursGrid({
           )}
 
           <div
-            className={`${COLUMNS} border-row-line mt-2 items-start border-t pt-3`}
+            className={`${columns} border-row-line mt-2 items-start border-t pt-3`}
           >
             <span className="text-ink font-semibold">Day total</span>
             {dayTotals.map((hours, day) => {
@@ -239,6 +250,19 @@ export function HoursGrid({
   );
 }
 
+/** Hours in a cell that came from the calendar */
+function calendarHours(cell: GridCell): number {
+  return cell.notes
+    .filter((note) => note.commitmentId)
+    .reduce((sum, note) => sum + note.hours, 0);
+}
+
+/** ", including 1 h from your calendar", or "" */
+function calendarNote(cell: GridCell): string {
+  const hours = calendarHours(cell);
+  return hours > 0 ? `, including ${formatDuration(hours)} from your calendar` : "";
+}
+
 /** Why nothing in the grid can be changed: black, white in the dark theme */
 function ViewOnlyChip({ approved }: { approved: boolean }) {
   return (
@@ -252,6 +276,7 @@ function ViewOnlyChip({ approved }: { approved: boolean }) {
 function CellButton({
   cell,
   open,
+  highlighted,
   editable,
   viewable,
   ariaLabel,
@@ -259,23 +284,42 @@ function CellButton({
 }: {
   cell: GridCell;
   open: boolean;
+  /** A meeting picked in the calendar goes here */
+  highlighted: boolean;
   editable: boolean;
   viewable: boolean;
   ariaLabel: string;
   onClick: () => void;
 }) {
   const empty = cell.hours === 0;
-  const base =
-    "focus-ring relative h-[46px] w-full rounded-xl text-[15px] font-semibold";
+  const fromCalendar = calendarHours(cell) > 0;
+  const base = `focus-ring relative h-[46px] w-full rounded-xl text-[15px] font-semibold ${
+    highlighted ? "ring-ink ring-2 ring-offset-2 ring-offset-transparent" : ""
+  }`;
+  // A small calendar sign before the hours when some came from the calendar
+  const hoursText = (
+    <span className="inline-flex items-center justify-center gap-1.5">
+      {fromCalendar && (
+        <span aria-hidden="true" className="text-sub flex">
+          <CalendarIcon size={14} />
+        </span>
+      )}
+      {formatCellHours(cell.hours)}
+    </span>
+  );
+  const tooltip = fromCalendar
+    ? `${formatDuration(cell.hours)}${calendarNote(cell)}`
+    : undefined;
 
   if (!viewable) {
     // Nothing to see and nothing to change, e.g. a future day
     return (
       <span
         aria-label={ariaLabel}
+        title={tooltip}
         className={`${base} border-ink/8 text-sub/60 grid place-items-center border border-dashed`}
       >
-        {empty ? "" : formatCellHours(cell.hours)}
+        {empty ? "" : hoursText}
       </span>
     );
   }
@@ -296,10 +340,11 @@ function CellButton({
       aria-expanded={open}
       aria-haspopup="dialog"
       onClick={onClick}
+      title={tooltip}
       className={`${base} ${look}`}
     >
-      {empty ? "+" : formatCellHours(cell.hours)}
-      {cell.notes.length > 0 && (
+      {empty ? "+" : hoursText}
+      {cell.notes.some((note) => !note.commitmentId) && (
         <span
           aria-hidden="true"
           className="bg-body absolute top-1.5 right-[7px] size-1.5 rounded-full"

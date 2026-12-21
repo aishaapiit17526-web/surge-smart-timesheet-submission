@@ -1,0 +1,112 @@
+/*
+ * The calendar beside My timesheet: commitment blocks in the same category
+ * colours as the Calendar page (components/calendar/calendar.css), light and
+ * dark. Everything else uses the app's own Tailwind classes.
+ */
+.ts-cal {
+  --ts-company-bg: #fbecc8;
+  --ts-company-fg: #7a4f00;
+  --ts-company-bd: #e9c46a;
+  --ts-dept-bg: #d9f2df;
+  --ts-dept-fg: #1c5c2e;
+  --ts-dept-bd: #8fd0a0;
+  --ts-project-bg: #dce7fb;
+  --ts-project-fg: #1e3f7a;
+  --ts-project-bd: #9ab5e8;
+  --ts-personal-bg: #ece4fb;
+  --ts-personal-fg: #4b2a86;
+  --ts-personal-bd: #a58bdc;
+}
+:where(.dark) .ts-cal {
+  --ts-company-bg: #3d2f12;
+  --ts-company-fg: #f3c56b;
+  --ts-company-bd: #6a5220;
+  --ts-dept-bg: #163a22;
+  --ts-dept-fg: #8fdca6;
+  --ts-dept-bd: #2d6a40;
+  --ts-project-bg: #1b2f55;
+  --ts-project-fg: #b9cdf5;
+  --ts-project-bd: #30508a;
+  --ts-personal-bg: #241d3d;
+  --ts-personal-fg: #cfbef8;
+  --ts-personal-bd: #8a72d8;
+}
+
+.ts-cal-ev[data-cat="COMPANY"],
+.ts-cal-dot[data-cat="COMPANY"] {
+  --ev-bg: var(--ts-company-bg);
+  --ev-fg: var(--ts-company-fg);
+  --ev-bd: var(--ts-company-bd);
+}
+.ts-cal-ev[data-cat="DEPARTMENT"],
+.ts-cal-dot[data-cat="DEPARTMENT"] {
+  --ev-bg: var(--ts-dept-bg);
+  --ev-fg: var(--ts-dept-fg);
+  --ev-bd: var(--ts-dept-bd);
+}
+.ts-cal-ev[data-cat="PROJECT"],
+.ts-cal-dot[data-cat="PROJECT"] {
+  --ev-bg: var(--ts-project-bg);
+  --ev-fg: var(--ts-project-fg);
+  --ev-bd: var(--ts-project-bd);
+}
+.ts-cal-ev[data-cat="PERSONAL"],
+.ts-cal-dot[data-cat="PERSONAL"] {
+  --ev-bg: var(--ts-personal-bg);
+  --ev-fg: var(--ts-personal-fg);
+  --ev-bd: var(--ts-personal-bd);
+}
+
+/* A block: colour, plus a mark for what can be done (never colour alone) */
+.ts-cal-ev {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  overflow: hidden;
+  padding: 3px 17px 3px 5px;
+  border-radius: 8px;
+  border: 1px solid var(--ev-bd);
+  background: var(--ev-bg);
+  color: var(--ev-fg);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+.ts-cal-ev[data-pending] {
+  border-style: dashed;
+  border-width: 1.5px;
+}
+.ts-cal-ev[data-muted] {
+  opacity: 0.62;
+}
+.ts-cal-ev[data-focused] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.ts-cal-ev:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.ts-cal-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: auto;
+}
+.ts-cal-dot {
+  background: var(--ev-fg);
+}
+
+/* Hour lines behind the blocks */
+.ts-cal-col {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--row-line) 0 1px,
+    transparent 1px var(--ts-hour, 42px)
+  );
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { CalendarIcon } from "@/components/layout/icons";
 import {
   HOUR_STEP,
   MAX_DAY_HOURS,
@@ -311,6 +312,7 @@ export function CellEditor({
                     </option>
                   ))}
                 </select>
+                {note.commitmentId && <FromCalendar />}
                 <input
                   aria-label={`Note ${index + 1}`}
                   value={note.text}
@@ -432,9 +434,20 @@ function NotesList({ notes }: { notes: CellNote[] }) {
               {formatDuration(note.hours)}
             </strong>
           )}
+          {note.commitmentId && <FromCalendar />}
           <span className="text-body">{note.text}</span>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The calendar sign on a note whose hours came from the calendar */
+function FromCalendar() {
+  return (
+    <span title="From your calendar" className="text-sub flex flex-none items-center">
+      <CalendarIcon size={14} />
+      <span className="sr-only">From your calendar:</span>
+    </span>
   );
 }
