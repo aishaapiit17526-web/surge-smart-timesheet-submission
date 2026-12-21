@@ -443,6 +443,17 @@ enum CommitmentCategory {
   PERSONAL
 }
 
+// What the activity is. Independent of the category (whose calendar it is and
+// who may manage it). Existing rows became MEETING when this was added.
+enum CommitmentKind {
+  MEETING
+  DEADLINE
+  REMINDER
+  LEAVE
+  FOCUS
+  LEARNING
+}
+
 enum CommitmentStatus {
   ACTIVE
   CANCELLED
@@ -486,6 +497,7 @@ enum CalendarNotificationType {
 model Commitment {
   id               String             @id @default(cuid())
   category         CommitmentCategory
+  kind             CommitmentKind     @default(MEETING)
   title            String             @db.VarChar(200)
   description      String?            @db.VarChar(4000)
   location         String?            @db.VarChar(300)

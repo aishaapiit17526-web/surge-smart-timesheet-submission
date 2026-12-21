@@ -1,8 +1,9 @@
 "use client";
 // Thin client for /api/calendar. The server re-checks everything; nothing here is trusted.
+import type { CommitmentKind } from "@/lib/calendar/kinds";
 import type { Category } from "@/lib/calendar/permissions";
 
-export type { Category };
+export type { Category, CommitmentKind };
 export type Filter = Category | "ALL";
 export type ViewMode = "day" | "workweek" | "month";
 
@@ -10,6 +11,8 @@ export interface Item {
   id: string | null;
   busy: boolean;
   category: Category | null;
+  /** Absent on Busy blocks. */
+  kind?: CommitmentKind;
   title: string;
   start: string;
   end: string;
@@ -49,6 +52,7 @@ export interface Reminder {
 export interface Detail {
   id: string;
   category: Category;
+  kind: CommitmentKind;
   status: "ACTIVE" | "CANCELLED";
   title: string;
   description: string | null;

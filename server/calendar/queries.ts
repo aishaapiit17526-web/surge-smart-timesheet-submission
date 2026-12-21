@@ -11,6 +11,7 @@ import {
   type CommitmentFacts,
 } from "@/lib/calendar/permissions";
 import { commitmentBlocksTime } from "@/lib/calendar/conflicts";
+import type { CommitmentKind } from "@/lib/calendar/kinds";
 import {
   describeOffset,
   reminderFireAt,
@@ -25,6 +26,8 @@ export interface CalendarItem {
   id: string | null;
   busy: boolean;
   category: Category | null;
+  /** Only for commitments the viewer may see (never on Busy blocks). */
+  kind?: CommitmentKind;
   title: string;
   start: string;
   end: string;
@@ -143,6 +146,7 @@ export async function myCalendar(
         select: {
           id: true,
           category: true,
+          kind: true,
           title: true,
           startsAt: true,
           endsAt: true,
@@ -177,6 +181,7 @@ export async function myCalendar(
       id: c.id,
       busy: false,
       category: c.category,
+      kind: c.kind,
       title: c.title,
       start: c.startsAt.toISOString(),
       end: c.endsAt.toISOString(),
@@ -324,6 +329,7 @@ export async function teamCalendar(
         where: { id: { in: visible } },
         select: {
           id: true,
+          kind: true,
           title: true,
           project: { select: { name: true } },
           department: { select: { name: true } },
@@ -342,6 +348,7 @@ export async function teamCalendar(
         id: c.id,
         busy: false,
         category: c.category,
+        kind: d.kind,
         title: d.title,
         start: c.startsAt.toISOString(),
         end: c.endsAt.toISOString(),
@@ -517,6 +524,7 @@ export async function commitmentDetail(actor: Actor, id: string) {
   return {
     id: c.id,
     category: c.category,
+    kind: c.kind,
     status: c.status,
     title: c.title,
     description: c.description,

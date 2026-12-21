@@ -3,6 +3,7 @@
  * every route handler runs these before touching the database.
  */
 
+import { DEFAULT_KIND, isCommitmentKind, type CommitmentKind } from "./kinds";
 import { CATEGORIES, type Category } from "./permissions";
 import { isValidDuration, minutesToDuration } from "./reminders";
 import {
@@ -31,6 +32,8 @@ export type Result<T> =
 
 export interface CommitmentInput {
   category: Category;
+  /** What the activity is; MEETING when the request does not say. */
+  kind: CommitmentKind;
   projectId: string | null;
   departmentId: string | null;
   title: string;
@@ -175,6 +178,13 @@ export function validateCommitment(body: unknown): Result<CommitmentInput> {
   if (!CATEGORIES.includes(category))
     errors.category = "Choose a commitment type.";
 
+  // Missing kind keeps older clients working (MEETING); anything else must be a known kind.
+  let kind: CommitmentKind = DEFAULT_KIND;
+  if (b.kind !== undefined && b.kind !== null) {
+    if (isCommitmentKind(b.kind)) kind = b.kind;
+    else errors.kind = "Choose a commitment kind.";
+  }
+
   const title = str(b.title);
   if (!title) errors.title = "Enter a title.";
   else if (title.length > LIMITS.title)
@@ -248,6 +258,7 @@ export function validateCommitment(body: unknown): Result<CommitmentInput> {
     ok: true,
     value: {
       category,
+      kind,
       projectId,
       departmentId,
       title,

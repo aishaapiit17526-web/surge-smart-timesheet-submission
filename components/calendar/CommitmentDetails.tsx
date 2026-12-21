@@ -4,6 +4,7 @@ import {
   canScheduleReminders,
   type ReminderTarget,
 } from "@/lib/calendar/reminders";
+import { KIND_LABEL } from "@/lib/calendar/kinds";
 import { formatColomboTime, formatLongDate } from "@/lib/calendar/time";
 import {
   ApiError,
@@ -272,6 +273,8 @@ export function CommitmentDetails({
         {tab === "details" ? (
           <>
             <dl className="sc-dl">
+              <dt>Kind</dt>
+              <dd>{KIND_LABEL[d.kind] ?? KIND_LABEL.MEETING}</dd>
               <dt>Date</dt>
               <dd>
                 {formatLongDate(d.localDate)} {start.getUTCFullYear()}

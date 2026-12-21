@@ -380,6 +380,7 @@ export async function createCommitment(actor: Actor, body: unknown) {
     const created = await tx.commitment.create({
       data: {
         category: input.category,
+        kind: input.kind,
         title: input.title,
         description: input.description,
         location: input.location,
@@ -433,6 +434,7 @@ export async function createCommitment(actor: Actor, body: unknown) {
       });
       await audit(tx, actor.employeeId, "COMMITMENT_CREATED", created.id, {
         category: input.category,
+        kind: input.kind,
         scopeId,
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
@@ -448,7 +450,13 @@ export async function createCommitment(actor: Actor, body: unknown) {
 
 /* ───────────────────────────── update ───────────────────────────── */
 
-const EDITABLE = ["title", "description", "location", "meetingUrl"] as const;
+const EDITABLE = [
+  "kind",
+  "title",
+  "description",
+  "location",
+  "meetingUrl",
+] as const;
 
 export async function updateCommitment(
   actor: Actor,
@@ -458,8 +466,11 @@ export async function updateCommitment(
   return prisma.$transaction(async (tx) => {
     const { c } = await requireManage(tx, actor, id);
     // Category and scope cannot change on edit; reuse stored values for validation.
+    // The kind stays as stored unless the request explicitly sends a new one.
+    const sent = (body ?? {}) as Record<string, unknown>;
     const parsed = validateCommitment({
-      ...(body as object),
+      ...sent,
+      kind: sent.kind == null ? c.kind : sent.kind,
       category: c.category,
       projectId: c.projectId,
       departmentId: c.departmentId,
@@ -501,6 +512,7 @@ export async function updateCommitment(
     await tx.commitment.update({
       where: { id },
       data: {
+        kind: input.kind,
         title: input.title,
         description: input.description,
         location: input.location,

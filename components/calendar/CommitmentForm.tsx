@@ -2,6 +2,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Select } from "@/components/ui/select";
 import {
+  COMMITMENT_KINDS,
+  DEFAULT_KIND,
+  KIND_LABEL,
+  type CommitmentKind,
+} from "@/lib/calendar/kinds";
+import {
   DEFAULT_REMINDER_MINUTES,
   type ReminderTarget,
 } from "@/lib/calendar/reminders";
@@ -86,6 +92,9 @@ export function CommitmentForm({
     editing?.scope?.id ?? seed?.scopeId ?? "",
   );
   const [title, setTitle] = useState(editing?.title ?? "");
+  const [kind, setKind] = useState<CommitmentKind>(
+    editing?.kind ?? DEFAULT_KIND,
+  );
   const [date, setDate] = useState<DateKey>(
     editing?.localDate ?? seed?.date ?? "",
   );
@@ -198,6 +207,7 @@ export function CommitmentForm({
     setConflicts([]);
     setMessage("");
     const common = {
+      kind,
       title,
       date,
       startTime,
@@ -357,6 +367,20 @@ export function CommitmentForm({
             autoFocus
           />
           {ERR(errors, "title")}
+        </label>
+
+        <label className="sc-field">
+          <span>Commitment kind</span>
+          <Select
+            value={kind}
+            aria-label="Commitment kind"
+            onValueChange={(value) => setKind(value as CommitmentKind)}
+            options={COMMITMENT_KINDS.map((k) => ({
+              value: k,
+              label: KIND_LABEL[k],
+            }))}
+          />
+          {ERR(errors, "kind")}
         </label>
 
         <div className="sc-row3">
