@@ -443,6 +443,17 @@ enum CommitmentCategory {
   PERSONAL
 }
 
+// What the activity is. Independent of the category (whose calendar it is and
+// who may manage it). Existing rows became MEETING when this was added.
+enum CommitmentKind {
+  MEETING
+  DEADLINE
+  REMINDER
+  LEAVE
+  FOCUS
+  LEARNING
+}
+
 enum CommitmentStatus {
   ACTIVE
   CANCELLED
@@ -487,6 +498,7 @@ enum CalendarNotificationType {
 model Commitment {
   id               String             @id @default(cuid())
   category         CommitmentCategory
+  kind             CommitmentKind     @default(MEETING)
   title            String             @db.VarChar(200)
   description      String?            @db.VarChar(4000)
   location         String?            @db.VarChar(300)
@@ -720,4 +732,29 @@ model TimesheetSeniorReviewer {
   assignedById String
   assignedBy   EmployeeProfile @relation("TimesheetSeniorReviewerAssignedBy", fields: [assignedById], references: [id])
   assignedAt   DateTime        @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NON-WORKING DAYS (additive). One shared list for the Calendar and the
+// Timesheet. Date-only (Asia/Colombo calendar date, like Timesheet dates).
+// The same date may hold one row per type (e.g. a Poya day that is also a
+// public holiday); the Timesheet counts each date once.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum NonWorkingDayType {
+  PUBLIC
+  POYA
+  COMPANY
+}
+
+model NonWorkingDay {
+  id        String            @id @default(cuid())
+  date      DateTime          @db.Date
+  name      String            @db.VarChar(200)
+  type      NonWorkingDayType
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  // Also serves date-range lookups (date is the leading column)
+  @@unique([date, type])
 }

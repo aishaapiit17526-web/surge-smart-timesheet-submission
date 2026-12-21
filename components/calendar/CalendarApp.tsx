@@ -26,6 +26,7 @@ import {
   type Detail,
   type Filter,
   type Item,
+  type NonWorkingDate,
   type Scopes,
   type ViewMode,
 } from "./api";
@@ -50,8 +51,12 @@ const MONTHS = [
   "December",
 ];
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
+// The single-day view is labelled "Today": choosing it always opens today's
+// date (also when already in that view), so no separate Today button is needed.
+// Known edge case: after moving to another date with the arrows or the date
+// picker, the tab still reads "Today" while showing that other date.
 const MODES: { value: ViewMode; label: string }[] = [
-  { value: "day", label: "Day" },
+  { value: "day", label: "Today" },
   { value: "workweek", label: "Work week" },
   { value: "month", label: "Month" },
 ];
@@ -190,6 +195,7 @@ function CalendarScreen() {
   const [view, setView] = useState(initial.view);
   const [employeeName, setEmployeeName] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  const [nonWorkingDays, setNonWorkingDays] = useState<NonWorkingDate[]>([]);
   const [team, setTeam] = useState<{
     rows: TeamRow[];
     items: Record<string, Item[]>;
@@ -236,8 +242,10 @@ function CalendarScreen() {
         kind: string;
         items?: Item[];
         rows?: TeamRow[];
+        nonWorkingDays?: NonWorkingDate[];
         [k: string]: unknown;
       }>(`/commitments?from=${from}&to=${to}&view=${encodeURIComponent(view)}`);
+      setNonWorkingDays(r.nonWorkingDays ?? []);
       if (r.kind === "me") {
         setItems(r.items ?? []);
         setTeam(null);
@@ -432,13 +440,6 @@ function CalendarScreen() {
           >
             ›
           </button>
-          <button
-            type="button"
-            className="sc-seg"
-            onClick={() => setDate(today)}
-          >
-            Today
-          </button>
           <span className="sc-divider" />
           {MODES.map((m) => (
             <button
@@ -446,7 +447,10 @@ function CalendarScreen() {
               type="button"
               className="sc-seg"
               aria-pressed={mode === m.value}
-              onClick={() => setMode(m.value)}
+              onClick={() => {
+                setMode(m.value);
+                if (m.value === "day") setDate(today);
+              }}
             >
               {m.label}
             </button>
@@ -510,6 +514,7 @@ function CalendarScreen() {
               date={date}
               items={mergedTeam}
               today={today}
+              nonWorkingDays={nonWorkingDays}
               onOpen={(i) => i.id && setDetailId(i.id)}
               onPickDay={(d) => {
                 setDate(d);
@@ -539,6 +544,7 @@ function CalendarScreen() {
             date={date}
             items={visible(items)}
             today={today}
+            nonWorkingDays={nonWorkingDays}
             onOpen={(i) => i.id && setDetailId(i.id)}
             onPickDay={(d) => {
               setDate(d);
@@ -551,6 +557,7 @@ function CalendarScreen() {
             items={visible(items)}
             today={today}
             now={now}
+            nonWorkingDays={nonWorkingDays}
             onOpen={(i) => i.id && setDetailId(i.id)}
           />
         )}

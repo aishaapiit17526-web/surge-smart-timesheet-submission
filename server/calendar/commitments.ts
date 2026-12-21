@@ -7,7 +7,12 @@ import {
   denialMessage,
   type CommitmentFacts,
 } from "@/lib/calendar/permissions";
-import { commitmentBlocksTime } from "@/lib/calendar/conflicts";
+import {
+  CONFLICT_ERROR_CODE,
+  commitmentBlocksTime,
+  overrideAuditDetails,
+  parseAllowConflicts,
+} from "@/lib/calendar/conflicts";
 import {
   checkReminder,
   describeOffset,
@@ -111,22 +116,24 @@ async function currentManagers(
 }
 
 /**
- * Strict conflict check across ALL categories (the on-screen filter never
- * applies). Pending/accepted rows on active, time-blocking commitments
- * reserve time; adjacent ranges are fine. Must run after lockEmployees().
+ * Conflicts across ALL categories (the on-screen filter never applies).
+ * Pending/accepted rows on active, time-blocking commitments reserve time;
+ * adjacent ranges are fine; the commitment being edited is left out. Titles
+ * only for commitments the actor takes part in, otherwise "Busy". Must run
+ * after lockEmployees().
  */
-async function assertNoConflicts(
+async function findConflictViews(
   tx: Tx,
   actor: Actor,
   employeeIds: string[],
   s: Pick<Schedule, "startsAt" | "endsAt" | "allDay" | "reservesWholeDay">,
   excludeCommitmentId?: string,
-) {
+): Promise<ConflictView[]> {
   if (
     !commitmentBlocksTime(s.allDay, s.reservesWholeDay) ||
     employeeIds.length === 0
   )
-    return;
+    return [];
   const clashes = await tx.commitmentParticipant.findMany({
     where: {
       employeeId: { in: employeeIds },
@@ -157,7 +164,7 @@ async function assertNoConflicts(
       },
     },
   });
-  if (!clashes.length) return;
+  if (!clashes.length) return [];
 
   // People removed from a project (or moved out of a department) no longer hold
   // FUTURE time for its commitments, even though their history row remains.
@@ -197,7 +204,7 @@ async function assertNoConflicts(
       return c.departmentId === employee.departmentId;
     return true;
   });
-  if (!holding.length) return;
+  if (!holding.length) return [];
 
   const visibleIds = new Set(
     (
@@ -219,7 +226,7 @@ async function assertNoConflicts(
       })
     ).map((c) => [c.id, c.title]),
   );
-  const conflicts: ConflictView[] = holding.map((c) => ({
+  return holding.map((c) => ({
     employeeId: c.employeeId,
     employeeName:
       c.employeeId === actor.employeeId ? "You" : c.employee.fullName,
@@ -227,13 +234,81 @@ async function assertNoConflicts(
     end: c.commitment.endsAt.toISOString(),
     label: titles.get(c.commitment.id) ?? "Busy",
   }));
+}
+
+/** Strict: re-accepting and adding participants never book over a clash. */
+async function assertNoConflicts(
+  tx: Tx,
+  actor: Actor,
+  employeeIds: string[],
+  s: Pick<Schedule, "startsAt" | "endsAt" | "allDay" | "reservesWholeDay">,
+  excludeCommitmentId?: string,
+) {
+  const conflicts = await findConflictViews(
+    tx,
+    actor,
+    employeeIds,
+    s,
+    excludeCommitmentId,
+  );
+  if (!conflicts.length) return;
   throw new CalendarError(
     409,
-    "conflict",
+    CONFLICT_ERROR_CODE,
     "This time overlaps an existing commitment. Change the time or the participants, then save again.",
-    { conflicts },
+    { conflicts, canOverride: false },
   );
 }
+
+/**
+ * Create and reschedule: a clash is a warning. Without an override it stops
+ * with 409 so the organiser can change the time or book anyway. With
+ * `allowConflicts: true` the clashes are recalculated here and returned so
+ * the override can be audited; callers have already checked that the actor
+ * may create or manage this commitment, so only an authorised organiser or
+ * manager ever gets this far.
+ */
+async function checkConflicts(
+  tx: Tx,
+  actor: Actor,
+  employeeIds: string[],
+  s: Pick<Schedule, "startsAt" | "endsAt" | "allDay" | "reservesWholeDay">,
+  allowConflicts: boolean,
+  excludeCommitmentId?: string,
+): Promise<ConflictView[]> {
+  const conflicts = await findConflictViews(
+    tx,
+    actor,
+    employeeIds,
+    s,
+    excludeCommitmentId,
+  );
+  if (conflicts.length && !allowConflicts) {
+    throw new CalendarError(
+      409,
+      CONFLICT_ERROR_CODE,
+      conflicts.length === 1
+        ? "Someone is busy at this time. Change the time, or book anyway."
+        : "Some people are busy at this time. Change the time, or book anyway.",
+      { conflicts, canOverride: true },
+    );
+  }
+  return conflicts;
+}
+
+function allowConflictsFrom(body: unknown): boolean {
+  const parsed = parseAllowConflicts(
+    (body as { allowConflicts?: unknown } | null)?.allowConflicts,
+  );
+  if (!parsed.ok)
+    throw invalid({
+      allowConflicts: "Send allowConflicts as true or false.",
+    });
+  return parsed.value;
+}
+
+/** How long an identical repeat submission is treated as the same booking. */
+const REPEAT_WINDOW_MS = 2 * 60_000;
 
 async function loadFacts(tx: Tx, id: string) {
   const c = await tx.commitment.findUnique({
@@ -301,6 +376,7 @@ async function requireManage(tx: Tx, actor: Actor, id: string) {
 /* ───────────────────────────── create ───────────────────────────── */
 
 export async function createCommitment(actor: Actor, body: unknown) {
+  const allowConflicts = allowConflictsFrom(body);
   const parsed = validateCommitment(body);
   if (!parsed.ok) throw invalid(parsed.errors);
   const input = parsed.value;
@@ -374,12 +450,49 @@ export async function createCommitment(actor: Actor, body: unknown) {
 
   return prisma.$transaction(async (tx) => {
     const ids = attendees.map((a) => a.employeeId);
+    // One booking at a time per organiser, so a double-clicked or resent
+    // request sees the first one (below) instead of creating it twice.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"calendar-create:" + actor.employeeId}))`;
     await lockEmployees(tx, ids);
-    await assertNoConflicts(tx, actor, ids, s);
+
+    const repeat = await tx.commitment.findFirst({
+      where: {
+        createdById: actor.employeeId,
+        status: "ACTIVE",
+        category: input.category,
+        kind: input.kind,
+        projectId: input.projectId,
+        departmentId: input.departmentId,
+        title: input.title,
+        startsAt: s.startsAt,
+        endsAt: s.endsAt,
+        allDay: s.allDay,
+        createdAt: { gte: new Date(Date.now() - REPEAT_WINDOW_MS) },
+      },
+      select: {
+        id: true,
+        participants: {
+          where: { removedAt: null },
+          select: { employeeId: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (
+      repeat &&
+      repeat.participants
+        .map((p) => p.employeeId)
+        .sort()
+        .join() === [...ids].sort().join()
+    )
+      return { id: repeat.id, repeated: true };
+
+    const overridden = await checkConflicts(tx, actor, ids, s, allowConflicts);
 
     const created = await tx.commitment.create({
       data: {
         category: input.category,
+        kind: input.kind,
         title: input.title,
         description: input.description,
         location: input.location,
@@ -433,6 +546,7 @@ export async function createCommitment(actor: Actor, body: unknown) {
       });
       await audit(tx, actor.employeeId, "COMMITMENT_CREATED", created.id, {
         category: input.category,
+        kind: input.kind,
         scopeId,
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
@@ -441,6 +555,11 @@ export async function createCommitment(actor: Actor, body: unknown) {
         participantIds: ids,
         wholeGroup: input.wholeGroup,
       });
+      if (overridden.length)
+        await audit(tx, actor.employeeId, "CONFLICT_OVERRIDDEN", created.id, {
+          on: "create",
+          ...overrideAuditDetails(overridden),
+        });
     }
     return { id: created.id };
   }, TX_OPTIONS);
@@ -448,18 +567,28 @@ export async function createCommitment(actor: Actor, body: unknown) {
 
 /* ───────────────────────────── update ───────────────────────────── */
 
-const EDITABLE = ["title", "description", "location", "meetingUrl"] as const;
+const EDITABLE = [
+  "kind",
+  "title",
+  "description",
+  "location",
+  "meetingUrl",
+] as const;
 
 export async function updateCommitment(
   actor: Actor,
   id: string,
   body: unknown,
 ) {
+  const allowConflicts = allowConflictsFrom(body);
   return prisma.$transaction(async (tx) => {
     const { c } = await requireManage(tx, actor, id);
     // Category and scope cannot change on edit; reuse stored values for validation.
+    // The kind stays as stored unless the request explicitly sends a new one.
+    const sent = (body ?? {}) as Record<string, unknown>;
     const parsed = validateCommitment({
-      ...(body as object),
+      ...sent,
+      kind: sent.kind == null ? c.kind : sent.kind,
       category: c.category,
       projectId: c.projectId,
       departmentId: c.departmentId,
@@ -492,15 +621,24 @@ export async function updateCommitment(
     const holding = active
       .filter((p) => p.status !== "DECLINED")
       .map((p) => p.employeeId);
+    let overridden: ConflictView[] = [];
     if (scheduleChanged) {
       assertNotPast(s);
       await lockEmployees(tx, holding);
-      await assertNoConflicts(tx, actor, holding, s, id);
+      overridden = await checkConflicts(
+        tx,
+        actor,
+        holding,
+        s,
+        allowConflicts,
+        id,
+      );
     }
 
     await tx.commitment.update({
       where: { id },
       data: {
+        kind: input.kind,
         title: input.title,
         description: input.description,
         location: input.location,
@@ -577,6 +715,11 @@ export async function updateCommitment(
             : {}),
         },
       );
+      if (overridden.length)
+        await audit(tx, actor.employeeId, "CONFLICT_OVERRIDDEN", id, {
+          on: "reschedule",
+          ...overrideAuditDetails(overridden),
+        });
     }
     return { id, changed: changedFields };
   }, TX_OPTIONS);

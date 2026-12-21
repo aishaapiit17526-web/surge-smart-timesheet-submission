@@ -15,6 +15,7 @@ import {
   type WeekChip,
 } from "./grid";
 import { loadLoggableProjects } from "./load";
+import { loadNonWorkingDays } from "./load-non-working-days";
 import {
   TIME_ZONE,
   addDays,
@@ -22,6 +23,11 @@ import {
   shortDate,
   weekDates,
 } from "./week";
+import {
+  groupByDate,
+  nonWorkingDateSet,
+  weeklyTargetHours,
+} from "./working-days";
 
 /** Weeks before this one in the week picker */
 export const PAST_WEEKS = 7;
@@ -72,7 +78,7 @@ export async function loadTimesheetGrid(
   const firstWeek = addDays(currentWeekStart, -7 * PAST_WEEKS);
   const lastWeek = addDays(currentWeekStart, 7 * FUTURE_WEEKS);
 
-  const [projects, timesheets, assigned] = await Promise.all([
+  const [projects, timesheets, assigned, nonWorking] = await Promise.all([
     loadLoggableProjects(employeeId),
     prisma.timesheet.findMany({
       where: {
@@ -113,7 +119,10 @@ export async function loadTimesheetGrid(
       },
       orderBy: [{ key: "asc" }, { title: "asc" }],
     }),
+    loadNonWorkingDays(firstWeek, addDays(lastWeek, 6)),
   ]);
+  const nonWorkingDates = nonWorkingDateSet(nonWorking);
+  const nonWorkingByDate = groupByDate(nonWorking);
 
   const projectIds = new Set(projects.map((project) => project.id));
   const projectInfo = new Map<
@@ -389,6 +398,10 @@ export async function loadTimesheetGrid(
       statusDetail: approval?.nextAction ?? "",
       groups,
       returnNotes,
+      targetHours: weeklyTargetHours(weekStart, nonWorkingDates),
+      nonWorkingDays: nonWorkingByDate
+        .filter((d) => days.includes(d.date))
+        .map(({ date, names }) => ({ date, names })),
     });
   }
 

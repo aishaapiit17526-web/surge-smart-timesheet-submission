@@ -4,6 +4,7 @@ import {
   canScheduleReminders,
   type ReminderTarget,
 } from "@/lib/calendar/reminders";
+import { KIND_LABEL } from "@/lib/calendar/kinds";
 import { formatColomboTime, formatLongDate } from "@/lib/calendar/time";
 import {
   ApiError,
@@ -146,11 +147,6 @@ export function CommitmentDetails({
     .map((r) => r.offsetMinutes);
   const upcoming =
     d.status === "ACTIVE" && canScheduleReminders(target, new Date());
-  const when = `${formatLongDate(d.localDate)} ${start.getUTCFullYear()} · ${
-    d.allDay
-      ? "All day"
-      : `${formatColomboTime(start)} – ${formatColomboTime(end)}`
-  }`;
   async function saveReminders(scope: "shared" | "mine", offsets: number[]) {
     setBusy(true);
     setError("");
@@ -214,7 +210,6 @@ export function CommitmentDetails({
         <div className="sc-dialog-head">
           <div>
             <h2 id="sc-detail-title">{d.title}</h2>
-            <p className="sc-when">{when}</p>
             <span className="sc-badge sc-chip" data-cat={d.category}>
               {badge}
             </span>
@@ -278,6 +273,8 @@ export function CommitmentDetails({
         {tab === "details" ? (
           <>
             <dl className="sc-dl">
+              <dt>Kind</dt>
+              <dd>{KIND_LABEL[d.kind] ?? KIND_LABEL.MEETING}</dd>
               <dt>Date</dt>
               <dd>
                 {formatLongDate(d.localDate)} {start.getUTCFullYear()}

@@ -46,6 +46,7 @@ import {
   type ActorContext,
   type Category,
 } from "@/lib/calendar/permissions";
+import { DEFAULT_KIND, type CommitmentKind } from "@/lib/calendar/kinds";
 import { reminderFireAt } from "@/lib/calendar/reminders";
 import {
   addDaysToKey,
@@ -1315,6 +1316,48 @@ const PLAN: Item[] = [
   },
 ];
 
+/**
+ * Commitment kind of each demonstration commitment, from what it is actually
+ * for (category and kind are independent). Anything not listed is a MEETING.
+ * - REMINDER: short personal prompts for a recurring task, e.g. "Review
+ *   Submitted Timesheets for Approval" (approve or return last week's
+ *   timesheets). The app has no due date behind it, so it is not a DEADLINE.
+ * - FOCUS: individual work time (preparing, reviewing, documenting, testing).
+ * - LEARNING: training modules and knowledge-sharing sessions.
+ * No demonstration commitment is a DEADLINE or LEAVE. "Personal Appointment"
+ * stays MEETING: nothing says it is leave, so it is not classified as LEAVE.
+ */
+const KINDS: Record<string, CommitmentKind> = {
+  "ru-timesheets-1": "REMINDER",
+  "ru-timesheets-2": "REMINDER",
+  "ks-timesheet": "REMINDER",
+  "sa-timesheet": "REMINDER",
+  "is-infosec-material": "FOCUS",
+  "th-client-status": "FOCUS",
+  "ru-priorities-0": "FOCUS",
+  "ru-priorities-1": "FOCUS",
+  "ks-priorities": "FOCUS",
+  "hr-timesheet-check": "FOCUS",
+  "is-joiner-laptops": "FOCUS",
+  "di-pull-requests": "FOCUS",
+  "dl-onboarding-docs": "FOCUS",
+  "th-demo-notes": "FOCUS",
+  "ma-accessibility-focus": "FOCUS",
+  "ch-prototype": "FOCUS",
+  "na-design-feedback": "FOCUS",
+  "ks-documentation": "FOCUS",
+  "th-sprint-report": "FOCUS",
+  "hr-training": "FOCUS",
+  "hr-record-check": "FOCUS",
+  "dl-january-onboarding": "FOCUS",
+  "fit-regression": "FOCUS",
+  "an-development": "LEARNING",
+  "hi-development": "LEARNING",
+  "co-infosec": "LEARNING",
+  "co-knowledge-sharing": "LEARNING",
+};
+const kindOf = (i: Item): CommitmentKind => KINDS[i.key] ?? DEFAULT_KIND;
+
 /* ───────────────────────────── helpers ───────────────────────────── */
 
 const digest = (...parts: (string | number)[]) =>
@@ -1344,6 +1387,9 @@ const TEST_MARKERS = [
 function checkPlan() {
   const keys = new Set<string>();
   const problems: string[] = [];
+  for (const key of Object.keys(KINDS))
+    if (!PLAN.some((i) => i.key === key))
+      problems.push(`${key}: kind given for a commitment that is not planned`);
   const slot = (where: string, d: Day, s: string, e: string) => {
     const [a, b] = [toMin(s), toMin(e)];
     if (d < 1 || d > 5) problems.push(`${where}: weekend`);
@@ -1841,6 +1887,7 @@ function build(m: Model, i: Item): BuildResult {
     .join("\n\n");
   const parsed = validateCommitment({
     category: i.cat,
+    kind: kindOf(i),
     projectId: i.cat === "PROJECT" ? scopeId : null,
     departmentId: i.cat === "DEPARTMENT" ? scopeId : null,
     title: i.title,
@@ -2213,6 +2260,22 @@ async function loadActor(tx: Tx, e: Emp) {
   };
 }
 
+/**
+ * Demo commitments added before kinds existed are all MEETING (the migration
+ * default). Sets the planned kind on those demo rows only ("demo-cal-" ids),
+ * and only while they are still MEETING, so running it again changes nothing.
+ */
+async function classifyExisting(apply: boolean): Promise<number> {
+  let count = 0;
+  for (const [key, kind] of Object.entries(KINDS)) {
+    const where = { id: cidOf(key), kind: DEFAULT_KIND };
+    count += apply
+      ? (await prisma.commitment.updateMany({ where, data: { kind } })).count
+      : await prisma.commitment.count({ where });
+  }
+  return count;
+}
+
 async function write(b: Built): Promise<"created" | "exists"> {
   try {
     return await prisma.$transaction(
@@ -2274,6 +2337,7 @@ async function write(b: Built): Promise<"created" | "exists"> {
           data: {
             id: b.id,
             category: b.item.cat,
+            kind: kindOf(b.item),
             title: b.item.title,
             description: b.description,
             location: b.location,
@@ -2814,6 +2878,13 @@ async function main() {
   console.log(
     `Planned: ${built.length} of ${PLAN.length} commitments (${byCat}); skipped: ${skipped.length}.`,
   );
+  if (!APPLY) {
+    const toClassify = await classifyExisting(false);
+    if (toClassify)
+      console.log(
+        `Would set the commitment kind on ${toClassify} existing demo commitments (still MEETING from before kinds existed).`,
+      );
+  }
   const fresh = built.filter((b) => state.get(b.id) === "new");
   const occ = fresh.flatMap((b) => b.occurrences);
   console.log(
@@ -2844,6 +2915,11 @@ async function main() {
   console.log(
     `Created ${created} commitments; ${built.length - created} were already there.`,
   );
+  const classified = await classifyExisting(true);
+  if (classified)
+    console.log(
+      `Set the commitment kind on ${classified} existing demo commitments.`,
+    );
   console.log("Demo rows in the database now:", await databaseCounts());
 }
 

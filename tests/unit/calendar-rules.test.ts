@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   commitmentBlocksTime,
   findConflicts,
+  parseAllowConflicts,
   type Reservation,
 } from "@/lib/calendar/conflicts";
 import {
@@ -318,5 +319,46 @@ describe("input validation", () => {
     expect(safeMeetingUrl("http://example.com")).toBe(false);
     expect(safeMeetingUrl("javascript:alert(1)")).toBe(false);
     expect(safeMeetingUrl("https://user:pass@example.com")).toBe(false);
+  });
+});
+
+describe("booking over a conflict", () => {
+  const body = {
+    category: "PROJECT",
+    projectId: "edu",
+    title: "Sprint review",
+    date: "2027-01-12",
+    startTime: "10:00",
+    endTime: "11:00",
+    participantIds: ["dev1"],
+  };
+
+  it("never widens who may create or manage a commitment", () => {
+    // allowConflicts is not a permission: the same rules decide either way
+    for (const allow of [true, false]) {
+      expect(parseAllowConflicts(allow).ok).toBe(true);
+      expect(canCreate(employee, "PROJECT", "edu").allowed).toBe(false);
+      expect(canCreate(pm, "PROJECT", "edu").allowed).toBe(true);
+      expect(
+        canManage(
+          employee,
+          facts({ participants: [{ employeeId: "me", departmentId: "eng" }] }),
+        ).allowed,
+      ).toBe(false);
+    }
+  });
+
+  it("does not skip any other validation", () => {
+    const r = validateCommitment({ ...body, allowConflicts: true, title: "" });
+    expect(r.ok).toBe(false);
+    const late = validateCommitment({
+      ...body,
+      allowConflicts: true,
+      endTime: "09:00",
+    });
+    expect(late.ok).toBe(false);
+    // and is not part of the stored commitment input
+    const ok = validateCommitment({ ...body, allowConflicts: true });
+    expect(ok.ok && "allowConflicts" in ok.value).toBe(false);
   });
 });

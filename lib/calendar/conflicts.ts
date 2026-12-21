@@ -1,9 +1,12 @@
 /*
- * Strict scheduling conflict rules (pure, no database).
- * One employee may not hold two overlapping active time reservations,
+ * Scheduling conflict rules (pure, no database).
+ * Two overlapping active time reservations for one employee are a conflict,
  * whatever the category. Adjacent ranges (one ends when the next starts)
- * are allowed. The server runs this inside the booking transaction; the
- * category filter on screen never affects it.
+ * are not. The server checks inside the booking transaction; the category
+ * filter on screen never affects it. A conflict on create or reschedule is a
+ * warning: the organiser (or a manager of the commitment) may book anyway
+ * with an explicit override, which is audited. Re-accepting and adding
+ * participants stay strict.
  */
 
 export type ParticipantStatus = "PENDING" | "ACCEPTED" | "DECLINED";
@@ -108,4 +111,57 @@ export function findConflicts(
 /** Rejects duplicate participants (same employee listed twice). */
 export function hasDuplicateParticipants(employeeIds: readonly string[]) {
   return new Set(employeeIds).size !== employeeIds.length;
+}
+
+/* ───────────────────── warnings and authorised overrides ───────────────────── */
+
+/** Stable error code for a booking that clashes with existing commitments (HTTP 409). */
+export const CONFLICT_ERROR_CODE = "booking_conflict";
+
+/** A clash as the API reports it: the title only when the viewer may see it. */
+export interface ConflictNotice {
+  employeeId: string;
+  employeeName: string;
+  start: string;
+  end: string;
+  /** The commitment's title, or "Busy" when the viewer may not see it. */
+  label: string;
+}
+
+/**
+ * `allowConflicts` must be absent or a real boolean: strings, numbers and
+ * null are rejected, so nothing but an explicit `true` books over a clash.
+ */
+export function parseAllowConflicts(
+  value: unknown,
+): { ok: true; value: boolean } | { ok: false } {
+  if (value === undefined) return { ok: true, value: false };
+  if (typeof value === "boolean") return { ok: true, value };
+  return { ok: false };
+}
+
+/** What an override audit entry keeps: who was busy and when (no titles). */
+export function overrideAuditDetails(
+  conflicts: readonly Pick<ConflictNotice, "employeeId" | "start" | "end">[],
+) {
+  return {
+    conflictCount: conflicts.length,
+    conflicts: conflicts.map((c) => ({
+      employeeId: c.employeeId,
+      start: c.start,
+      end: c.end,
+    })),
+  };
+}
+
+/** "Kamal Perera is busy at this time." / "You are busy at this time." / "3 people are busy at this time." */
+export function conflictHeadline(
+  conflicts: readonly Pick<ConflictNotice, "employeeId" | "employeeName">[],
+): string {
+  const people = [...new Map(conflicts.map((c) => [c.employeeId, c])).values()];
+  if (people.length === 1)
+    return people[0].employeeName === "You"
+      ? "You are busy at this time."
+      : `${people[0].employeeName} is busy at this time.`;
+  return `${people.length} people are busy at this time.`;
 }

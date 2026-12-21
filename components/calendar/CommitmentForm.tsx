@@ -1,6 +1,13 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Select } from "@/components/ui/select";
+import { conflictHeadline } from "@/lib/calendar/conflicts";
+import {
+  COMMITMENT_KINDS,
+  DEFAULT_KIND,
+  KIND_LABEL,
+  type CommitmentKind,
+} from "@/lib/calendar/kinds";
 import {
   DEFAULT_REMINDER_MINUTES,
   type ReminderTarget,
@@ -86,6 +93,9 @@ export function CommitmentForm({
     editing?.scope?.id ?? seed?.scopeId ?? "",
   );
   const [title, setTitle] = useState(editing?.title ?? "");
+  const [kind, setKind] = useState<CommitmentKind>(
+    editing?.kind ?? DEFAULT_KIND,
+  );
   const [date, setDate] = useState<DateKey>(
     editing?.localDate ?? seed?.date ?? "",
   );
@@ -123,6 +133,11 @@ export function CommitmentForm({
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  // The booking a conflict warning was shown for (date, time, people). When
+  // any of those change the warning and its "Book anyway" go away.
+  const [warnedFor, setWarnedFor] = useState<string | null>(null);
+  const startRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -172,6 +187,20 @@ export function CommitmentForm({
       : [...selected].filter((id) => id !== meId).length) +
     (includeMyself && selfEligible ? 1 : 0);
 
+  const bookingKey = JSON.stringify([
+    category,
+    effectiveScope,
+    date,
+    allDay,
+    allDay ? null : startTime,
+    allDay ? null : endTime,
+    allDay && reservesWholeDay,
+    wholeGroup,
+    [...selected].sort(),
+    includeMyself,
+  ]);
+  const warning = warnedFor === bookingKey && conflicts.length > 0;
+
   const target: ReminderTarget | null = useMemo(() => {
     if (!isDateKey(date)) return null;
     if (allDay)
@@ -193,11 +222,19 @@ export function CommitmentForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    await save(false);
+  }
+
+  /** allowConflicts: true only from "Book anyway"; the server checks it all again. */
+  async function save(allowConflicts: boolean) {
+    if (saving) return; // no second request while one is in flight
     setSaving(true);
     setErrors({});
     setConflicts([]);
+    setWarnedFor(null);
     setMessage("");
     const common = {
+      kind,
       title,
       date,
       startTime,
@@ -207,6 +244,7 @@ export function CommitmentForm({
       description,
       location,
       meetingUrl,
+      ...(allowConflicts ? { allowConflicts: true } : {}),
     };
     try {
       if (editing) {
@@ -241,7 +279,10 @@ export function CommitmentForm({
       if (error instanceof ApiError) {
         setErrors(error.fieldErrors ?? {});
         setConflicts(error.conflicts ?? []);
-        setMessage(error.message);
+        if (error.canOverride && error.conflicts?.length) {
+          // A warning, not a failure: offer to change the time or book anyway
+          setWarnedFor(bookingKey);
+        } else setMessage(error.message);
       } else setMessage("Could not save. Check your connection and try again.");
     } finally {
       setSaving(false);
@@ -278,6 +319,42 @@ export function CommitmentForm({
             ✕
           </button>
         </div>
+
+        {warning && (
+          <div className="sc-alert sc-warn" role="alert">
+            <b>{conflictHeadline(conflicts)}</b>
+            <ul>
+              {conflicts.map((c, i) => (
+                <li key={i}>
+                  {c.employeeName}: {formatShortDateTime(new Date(c.start))}–
+                  {formatColomboTime(new Date(c.end))}
+                  {c.label !== "Busy" ? ` · ${c.label}` : " · Busy"}
+                </li>
+              ))}
+            </ul>
+            <div className="sc-warn-actions">
+              <button
+                type="button"
+                className="sc-btn"
+                onClick={() => {
+                  setConflicts([]);
+                  setWarnedFor(null);
+                  (allDay ? dateRef : startRef).current?.focus();
+                }}
+              >
+                Change time
+              </button>
+              <button
+                type="button"
+                className="sc-btn sc-btn-primary"
+                disabled={saving}
+                onClick={() => save(true)}
+              >
+                {saving ? "Booking…" : "Book anyway"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {message && (
           <div className="sc-alert" role="alert">
@@ -359,10 +436,25 @@ export function CommitmentForm({
           {ERR(errors, "title")}
         </label>
 
+        <label className="sc-field">
+          <span>Commitment kind</span>
+          <Select
+            value={kind}
+            aria-label="Commitment kind"
+            onValueChange={(value) => setKind(value as CommitmentKind)}
+            options={COMMITMENT_KINDS.map((k) => ({
+              value: k,
+              label: KIND_LABEL[k],
+            }))}
+          />
+          {ERR(errors, "kind")}
+        </label>
+
         <div className="sc-row3">
           <label className="sc-field">
             <span>Date</span>
             <input
+              ref={dateRef}
               className="sc-input"
               type="date"
               value={date}
@@ -377,6 +469,7 @@ export function CommitmentForm({
               <label className="sc-field">
                 <span>Starts</span>
                 <input
+                  ref={startRef}
                   className="sc-input"
                   type="time"
                   value={startTime}

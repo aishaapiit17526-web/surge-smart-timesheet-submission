@@ -35,6 +35,8 @@ export class CalendarError extends Error {
     public extra: {
       fieldErrors?: FieldErrors;
       conflicts?: ConflictView[];
+      /** On a booking conflict: whether the caller may resend with allowConflicts: true */
+      canOverride?: boolean;
     } = {},
   ) {
     super(message);

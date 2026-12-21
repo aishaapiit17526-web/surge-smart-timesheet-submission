@@ -17,6 +17,7 @@ import {
   type TeamMember,
 } from "@/lib/project-team";
 import { prisma } from "@/lib/prisma";
+import { onProjectMembershipEnded } from "@/server/calendar/membership";
 
 /*
  * Database code for project teams (F3 and F4).
@@ -414,6 +415,11 @@ export async function removeProjectMember(
     if (!assignment) return { ok: false, error: NOT_ON_TEAM };
 
     await tx.projectAssignment.delete({ where: { id: assignment.id } });
+    // Same transaction: their upcoming project commitments go with the membership
+    await onProjectMembershipEnded(
+      { projectId: project.id, employeeId, actorId: viewer.id },
+      tx,
+    );
 
     await tx.auditLog.create({
       data: {

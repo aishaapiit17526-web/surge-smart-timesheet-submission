@@ -1,8 +1,9 @@
 "use client";
 // Thin client for /api/calendar. The server re-checks everything; nothing here is trusted.
+import type { CommitmentKind } from "@/lib/calendar/kinds";
 import type { Category } from "@/lib/calendar/permissions";
 
-export type { Category };
+export type { Category, CommitmentKind };
 export type Filter = Category | "ALL";
 export type ViewMode = "day" | "workweek" | "month";
 
@@ -10,6 +11,8 @@ export interface Item {
   id: string | null;
   busy: boolean;
   category: Category | null;
+  /** Absent on Busy blocks. */
+  kind?: CommitmentKind;
   title: string;
   start: string;
   end: string;
@@ -20,6 +23,13 @@ export interface Item {
   isOrganiser?: boolean;
   /** team views: whose row */
   personName?: string;
+}
+
+/** A public holiday, Poya day or company holiday (not a commitment). */
+export interface NonWorkingDate {
+  date: string;
+  names: string[];
+  types: ("PUBLIC" | "POYA" | "COMPANY")[];
 }
 
 export interface Scopes {
@@ -49,6 +59,7 @@ export interface Reminder {
 export interface Detail {
   id: string;
   category: Category;
+  kind: CommitmentKind;
   status: "ACTIVE" | "CANCELLED";
   title: string;
   description: string | null;
@@ -100,6 +111,8 @@ export class ApiError extends Error {
     message: string,
     public fieldErrors: Record<string, string> = {},
     public conflicts: Conflict[] = [],
+    /** Booking conflict on create/reschedule that the caller may book over */
+    public canOverride = false,
   ) {
     super(message);
   }
@@ -124,6 +137,7 @@ export async function api<T>(
       data.message ?? "Something went wrong.",
       data.fieldErrors,
       data.conflicts,
+      data.canOverride === true,
     );
   }
   return data as T;

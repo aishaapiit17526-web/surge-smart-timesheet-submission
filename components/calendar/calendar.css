@@ -408,47 +408,97 @@
 
 /* Commitment blocks (colour + glyph, never colour alone) */
 .sc-ev {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
   width: 100%;
+  min-width: 0;
   text-align: left;
   border-radius: 8px;
   padding: 4px 8px;
-  font-size: 12.5px;
-  line-height: 1.3;
   border: 1px solid transparent;
   overflow: hidden;
 }
-.sc-ev b {
-  font-weight: 600;
+/* ".sc button { font: inherit }" would otherwise reset size and line height. */
+.sc .sc-ev {
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 15px;
+  font-weight: 500;
 }
-.sc-ev small {
+.sc-ev.sc-tight {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+/* Title wraps to --sc-lines lines, then ends with an ellipsis. */
+.sc-ev-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--sc-lines, 2);
+  line-clamp: var(--sc-lines, 2);
+  overflow: hidden;
+  overflow-wrap: break-word;
+  flex-shrink: 0;
+}
+.sc-ev-time {
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 400;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sc-ev-title .sc-ev-time {
+  margin-right: 5px;
+  line-height: 1; /* keeps every title line at 15px */
+}
+.sc-ev-sub {
   display: block;
   opacity: 0.85;
-  font-size: 11.5px;
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 400;
 }
-.sc-ev::before {
-  margin-right: 4px;
-  font-size: 10px;
+.sc-ev-title::before {
+  margin-right: 5px;
+  font-size: 9px;
+  line-height: 1;
+  vertical-align: 1px;
+}
+/* Keyboard focus shows the whole title (hover shows it as a tooltip). */
+.sc-ev:focus-visible {
+  z-index: 3;
+  overflow: visible;
+}
+.sc-ev:focus-visible .sc-ev-title {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+.sc-col .sc-ev:focus-visible {
+  height: auto !important;
+  min-height: fit-content;
+  box-shadow: var(--sc-shadow, 0 4px 14px rgb(0 0 0 / 0.18));
 }
 .sc-ev[data-cat="COMPANY"] {
   background: var(--sc-company-bg);
   color: var(--sc-company-fg);
 }
-.sc-ev[data-cat="COMPANY"]::before {
+.sc-ev[data-cat="COMPANY"] .sc-ev-title::before {
   content: "★";
 }
 .sc-ev[data-cat="DEPARTMENT"] {
   background: var(--sc-dept-bg);
   color: var(--sc-dept-fg);
 }
-.sc-ev[data-cat="DEPARTMENT"]::before {
+.sc-ev[data-cat="DEPARTMENT"] .sc-ev-title::before {
   content: "■";
 }
 .sc-ev[data-cat="PROJECT"] {
   background: var(--sc-project-bg);
   color: var(--sc-project-fg);
 }
-.sc-ev[data-cat="PROJECT"]::before {
+.sc-ev[data-cat="PROJECT"] .sc-ev-title::before {
   content: "●";
 }
 .sc-ev[data-cat="PERSONAL"] {
@@ -456,7 +506,7 @@
   color: var(--sc-personal-fg);
   border-color: var(--sc-personal-bd);
 }
-.sc-ev[data-cat="PERSONAL"]::before {
+.sc-ev[data-cat="PERSONAL"] .sc-ev-title::before {
   content: "◆";
 }
 .sc-ev[data-cat="BUSY"] {
@@ -465,7 +515,7 @@
   border-color: var(--sc-busy-bd);
   cursor: default;
 }
-.sc-ev[data-cat="BUSY"]::before {
+.sc-ev[data-cat="BUSY"] .sc-ev-title::before {
   content: "—";
 }
 .sc-ev[data-cat="BUSY"]:disabled {
@@ -480,14 +530,29 @@
   text-decoration: line-through;
 }
 .sc-ev.sc-compact {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  display: flex;
-  gap: 6px;
-  align-items: center;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  flex-shrink: 0;
 }
-.sc-ev.sc-compact small {
-  display: inline;
+
+/* Non-working days: a marker, not a commitment (no button, no invite). */
+.sc-holiday {
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sc-red-text);
+  border: 1px dashed currentColor;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    color-mix(in srgb, currentColor 9%, transparent) 6px 12px
+  );
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
 }
 
 /* Panel + time grid */
@@ -921,6 +986,19 @@
   margin: 8px 0 0;
   padding-left: 18px;
 }
+/* Booking conflict: a warning the organiser can book over */
+.sc-alert.sc-warn {
+  border-color: var(--sc-company-bd);
+  background: var(--sc-company-bg);
+  color: var(--sc-company-fg);
+}
+.sc-warn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
 .sc-note {
   font-size: 13px;
   color: var(--sc-muted);
@@ -955,11 +1033,6 @@
 }
 
 /* Reminders: compact rows, "+ Add reminder" and a small choice list */
-.sc-when {
-  margin: 4px 0 0;
-  font-size: 14px;
-  font-weight: 500;
-}
 .sc-rem {
   margin: 0 0 14px;
 }
@@ -1241,7 +1314,7 @@
     height: 6px;
     border-radius: 3px;
   }
-  .sc-mcell .sc-ev::before {
+  .sc-mcell .sc-ev .sc-ev-title::before {
     content: none;
   }
   .sc-grid-scroll {

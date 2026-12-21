@@ -33,14 +33,19 @@ import {
   type WarningCode,
   type WorkflowStatus,
 } from "@/lib/timesheet/approval-status";
+import { loadNonWorkingDays } from "@/lib/timesheet/load-non-working-days";
 import {
-  WEEKLY_TARGET_HOURS,
+  addDays,
   dateParts,
   reportedHours,
   shortDate,
   weekDates,
   weekRangeLabel,
 } from "@/lib/timesheet/week";
+import {
+  nonWorkingDateSet,
+  weeklyTargetHours,
+} from "@/lib/timesheet/working-days";
 import { entryHours, lastSubmittedFrom } from "./workflow";
 
 export interface Viewer {
@@ -848,7 +853,16 @@ export async function getReviewDetail(
             .filter((e) => !(e.startTime && e.endTime))
             .reduce((s, e) => s + e.h, 0),
       ),
-      weeklyTarget: WEEKLY_TARGET_HOURS,
+      // 40 h less 8 h per weekday non-working day, as on My timesheet
+      weeklyTarget: weeklyTargetHours(
+        dateString(timesheet.weekStart),
+        nonWorkingDateSet(
+          await loadNonWorkingDays(
+            dateString(timesheet.weekStart),
+            addDays(dateString(timesheet.weekStart), 6),
+          ),
+        ),
+      ),
     },
     steps: shownSteps.map((step) => stepView(step, now)),
     warnings,
