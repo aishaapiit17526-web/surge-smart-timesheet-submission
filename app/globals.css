@@ -3,6 +3,9 @@
 /* Dark mode follows the "dark" class that next-themes puts on <html>. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Inside the desktop sidebar while it is closed to icons (app-sidebar.tsx) */
+@custom-variant collapsed (&:where([data-sidebar="collapsed"] *));
+
 /*
  * Colours from docs/design/app-layout-employee.html.
  * Light theme here, dark theme in .dark below.
@@ -35,6 +38,12 @@
   --avatar-text: #ffffff;
   --badge-bg: var(--brand-strong);
   --badge-text: #ffffff;
+  /* Soft red light rising behind the profile button */
+  --nav-glow: radial-gradient(
+    140% 34% at 50% 104%,
+    rgba(233, 29, 39, 0.14),
+    transparent 72%
+  );
 
   /* Glass panels */
   --glass-bg: linear-gradient(
@@ -152,6 +161,11 @@
   --profile-bg: rgba(255, 255, 255, 0.12);
   --avatar-bg: #ffffff;
   --avatar-text: #000000;
+  --nav-glow: radial-gradient(
+    140% 34% at 50% 104%,
+    rgba(233, 29, 39, 0.22),
+    transparent 72%
+  );
 
   --glass-bg: linear-gradient(
     180deg,
@@ -306,6 +320,16 @@ body {
 
   .glass > * {
     position: relative;
+  }
+
+  /* The desktop sidebar's red glow, over the glass and under the menu */
+  .nav-glow::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--nav-glow);
+    pointer-events: none;
   }
 
   /* Solid panels where blur isn't supported... */

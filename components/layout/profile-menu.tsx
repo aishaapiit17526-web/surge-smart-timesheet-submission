@@ -129,7 +129,7 @@ export function ProfileMenu({ profile }: { profile: SidebarProfile }) {
         title={profile.name}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={handleButtonKeyDown}
-        className="focus-ring bg-profile-bg text-nav-icon mt-2 flex w-full items-center gap-2.5 rounded-[18px] py-2 pr-3 pl-2 text-left"
+        className="focus-ring bg-profile-bg text-nav-icon collapsed:px-1.5 mt-2 flex w-full items-center gap-2.5 overflow-hidden rounded-[18px] py-2 pr-3 pl-2 text-left"
       >
         <span
           aria-hidden="true"
@@ -137,19 +137,22 @@ export function ProfileMenu({ profile }: { profile: SidebarProfile }) {
         >
           {getInitials(profile.name)}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span className="collapsed:hidden flex min-w-0 flex-1 flex-col">
           <span className="text-ink truncate text-sm font-medium">
             {profile.name}
           </span>
           <span className="text-sub truncate text-xs">{profile.jobTitle}</span>
         </span>
-        <ChevronUpIcon />
+        <span className="collapsed:hidden flex flex-none">
+          <ChevronUpIcon />
+        </span>
       </button>
 
       {open && (
         // Opens upwards and ends just above the profile button.
-        // z-50 keeps it above the sidebar links it overlaps.
-        <div className="popover-surface absolute right-0 bottom-full left-0 z-50 mb-2 flex flex-col rounded-[18px] p-1.5">
+        // z-50 keeps it above the sidebar links it overlaps. The minimum width
+        // lets it reach past the sidebar while that shows only icons.
+        <div className="popover-surface desktop:min-w-[236px] absolute right-0 bottom-full left-0 z-50 mb-2 flex flex-col rounded-[18px] p-1.5">
           <div id={headerId} className="flex flex-col gap-0.5 px-3 pt-2 pb-2">
             <span className="text-ink text-sm font-medium wrap-anywhere">
               {profile.name}

@@ -6,6 +6,7 @@ import type { NavConfig, NavCounts } from "@/lib/navigation";
 import { CloseIcon, MenuIcon } from "./icons";
 import type { SidebarProfile } from "./profile-menu";
 import { SidebarContent, SurgeLogo } from "./sidebar-content";
+import { NAV_INTRO_KEY, useSidebarExpanded } from "./use-sidebar-expanded";
 
 interface AppSidebarProps {
   nav: NavConfig;
@@ -17,7 +18,15 @@ interface AppSidebarProps {
 const DESKTOP_QUERY = "(min-width: 900px)";
 
 /**
- * 900px and wider: a glass sidebar fixed to the left.
+ * Runs while the page's HTML is being read, before anything is drawn. The
+ * server always sends the dashboard with the sidebar open; this closes it when
+ * the person has already seen that, so a reload doesn't flash it open.
+ */
+const CLOSE_IF_INTRO_SEEN = `try{if(sessionStorage.getItem("${NAV_INTRO_KEY}")!==null)document.currentScript.parentElement.dataset.sidebar="collapsed"}catch(e){}`;
+
+/**
+ * 900px and wider: a glass sidebar on the left. It rests as a strip of icons
+ * and opens on hover or keyboard focus, pushing the page aside.
  * Narrower: a menu button that opens the same sidebar in a drawer. The drawer
  * is a modal <dialog>, so focus stays inside it, Escape closes it, and focus
  * goes back to the menu button afterwards.
@@ -28,6 +37,8 @@ export function AppSidebar({ nav, profile, counts }: AppSidebarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerId = useId();
   const pathname = usePathname();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const { expanded, sidebarProps } = useSidebarExpanded(sidebarRef, pathname);
 
   // Close the drawer after moving to another page (including Back/Forward)
   useEffect(() => {
@@ -55,9 +66,30 @@ export function AppSidebar({ nav, profile, counts }: AppSidebarProps) {
 
   return (
     <>
-      {/* Desktop sidebar */}
-      <aside className="glass desktop:flex sticky top-3 hidden h-[calc(100dvh-1.5rem)] w-[264px] flex-none flex-col rounded-[26px] px-3.5 pt-[26px] pb-3.5">
-        <SidebarContent nav={nav} profile={profile} counts={counts} />
+      {/* Desktop sidebar. data-sidebar drives the collapsed: classes inside it.
+          z-30 keeps the tooltips and profile menu above the page. */}
+      <aside
+        ref={sidebarRef}
+        data-sidebar={expanded ? "expanded" : "collapsed"}
+        // The script below may change data-sidebar before React starts
+        suppressHydrationWarning
+        {...sidebarProps}
+        className="glass nav-glow desktop:flex sticky top-3 z-30 hidden h-[calc(100dvh-1.5rem)] w-[264px] flex-none flex-col rounded-[26px] px-3.5 pt-[26px] pb-3.5 transition-[width] duration-[180ms] ease-[cubic-bezier(.2,0,0,1)] data-[sidebar=collapsed]:w-[76px] motion-reduce:transition-none"
+      >
+        {/* Only the server's copy runs; React warns about scripts it creates */}
+        <script
+          type={
+            typeof window === "undefined" ? "text/javascript" : "text/plain"
+          }
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: CLOSE_IF_INTRO_SEEN }}
+        />
+        <SidebarContent
+          nav={nav}
+          profile={profile}
+          counts={counts}
+          expanded={expanded}
+        />
       </aside>
 
       {/* Narrow screens: logo and menu button (no search or notifications, on purpose) */}
@@ -104,6 +136,7 @@ export function AppSidebar({ nav, profile, counts }: AppSidebarProps) {
             nav={nav}
             profile={profile}
             counts={counts}
+            expanded
             onNavigate={closeDrawer}
           />
         </div>
