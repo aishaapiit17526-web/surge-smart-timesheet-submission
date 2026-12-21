@@ -264,13 +264,13 @@ export function CellEditor({
               +
             </button>
           </div>
-          <p id={`${hoursId}-hint`} className="text-body m-0 mt-1.5 text-xs">
+          <p id={`${hoursId}-hint`} className="text-body m-0 mt-1.5 min-h-4 text-xs">
             {Number.isFinite(hours) && hours > 0 && isQuarterHour(hours)
-              ? `= ${formatDuration(hours)} · `
+              ? `= ${formatDuration(hours)}`
               : ""}
-            {max > 0
-              ? `Up to ${formatDuration(max)} more on this day (${MAX_DAY_HOURS} h a day at most)`
-              : `This day already has ${MAX_DAY_HOURS} hours`}
+            {/* Only when the day is full: the 12-hour limit is otherwise
+                checked when saving, with a message if it's passed */}
+            {max <= 0 ? ` This day already has ${MAX_DAY_HOURS} hours.` : ""}
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {[
@@ -291,11 +291,6 @@ export function CellEditor({
           </div>
 
           <p className="text-sub m-0 mt-3.5 mb-1 text-xs">Notes on these hours</p>
-          {notes.length === 0 && (
-            <p className="text-sub border-row-line m-0 border-t py-2 text-[12.5px]">
-              Optional. Say what you did, for all or part of the hours.
-            </p>
-          )}
           <ul className="m-0 flex list-none flex-col p-0">
             {notes.map((note, index) => (
               <li
@@ -412,7 +407,9 @@ export function CellEditor({
               </button>
             )}
           </div>
-          <p className="text-sub m-0 mt-2.5 text-[11.5px]">{footnote}</p>
+          {footnote && (
+            <p className="text-sub m-0 mt-2.5 text-[11.5px]">{footnote}</p>
+          )}
         </>
       )}
     </div>

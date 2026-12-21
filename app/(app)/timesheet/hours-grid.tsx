@@ -59,7 +59,7 @@ export function HoursGrid({
 
   function footnote(row: GridRow, cell: GridCell): string {
     if (!row.ref) return "Logged on the old calendar, so it can't be changed here.";
-    if (week.mode === "edit") return "Hours can be changed until the week is submitted.";
+    if (week.mode === "edit") return "";
     if (week.mode === "corrections") {
       return cell.returned
         ? "Change it, then choose Submit timesheet to send it back."

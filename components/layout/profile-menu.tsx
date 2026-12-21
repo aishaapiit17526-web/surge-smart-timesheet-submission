@@ -1,14 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { getInitials } from "@/lib/initials";
-import { ChevronUpIcon, SignOutIcon } from "./icons";
+import { ChevronUpIcon, ProfileIcon, SignOutIcon } from "./icons";
 
 export interface SidebarProfile {
   name: string;
   jobTitle: string;
   email: string;
+  /** The person's profile photo, or null to show their initials */
+  photoUrl?: string | null;
 }
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"]';
@@ -18,7 +21,7 @@ const MENU_ITEM_CLASS =
 
 /**
  * Profile button at the bottom of the sidebar. Opens a menu upwards with the
- * person's name and email, then Sign out.
+ * person's name and email, then My profile and Sign out.
  *
  * Keyboard: Enter, Space or an arrow key opens it and moves focus into it;
  * arrow keys move between items; Escape closes it and puts focus back on the
@@ -131,12 +134,24 @@ export function ProfileMenu({ profile }: { profile: SidebarProfile }) {
         onKeyDown={handleButtonKeyDown}
         className="focus-ring bg-profile-bg text-nav-icon collapsed:px-1.5 mt-2 flex w-full items-center gap-2.5 overflow-hidden rounded-[18px] py-2 pr-3 pl-2 text-left"
       >
-        <span
-          aria-hidden="true"
-          className="bg-avatar-bg text-avatar-text flex size-9 flex-none items-center justify-center rounded-full text-[13px] font-medium"
-        >
-          {getInitials(profile.name)}
-        </span>
+        {profile.photoUrl ? (
+          // Decorative: the name is written next to it
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={profile.photoUrl}
+            alt=""
+            width={36}
+            height={36}
+            className="size-9 flex-none rounded-full object-cover"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="bg-avatar-bg text-avatar-text flex size-9 flex-none items-center justify-center rounded-full text-[13px] font-medium"
+          >
+            {getInitials(profile.name)}
+          </span>
+        )}
         <span className="collapsed:hidden flex min-w-0 flex-1 flex-col">
           <span className="text-ink truncate text-sm font-medium">
             {profile.name}
@@ -172,6 +187,18 @@ export function ProfileMenu({ profile }: { profile: SidebarProfile }) {
             onKeyDown={handleMenuKeyDown}
             className="flex flex-col"
           >
+            <Link
+              href="/profile"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => setOpen(false)}
+              className={MENU_ITEM_CLASS}
+            >
+              <span className="text-nav-icon flex">
+                <ProfileIcon />
+              </span>
+              My profile
+            </Link>
             <button
               type="button"
               role="menuitem"

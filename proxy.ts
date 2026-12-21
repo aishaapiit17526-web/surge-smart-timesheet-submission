@@ -35,5 +35,6 @@ export const config = {
     "/insights/:path*",
     "/calendar/:path*",
     "/settings/:path*",
+    "/profile/:path*",
   ],
 };

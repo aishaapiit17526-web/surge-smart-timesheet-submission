@@ -4,6 +4,8 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { canReviewConnectorRequests } from "@/lib/connectors";
 import { getNavItems } from "@/lib/navigation";
 import { getSession, requireEmployee } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import { photoUrl } from "@/lib/profile-photo";
 import { unreadCalendarCount } from "@/server/calendar/queries";
 import { countPendingConnectorRequests } from "@/server/connectors";
 import { approvalNavInfo } from "@/server/timesheet-approvals/queries";
@@ -28,10 +30,16 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // getSession() is cached, so this reuses the lookup requireEmployee() made.
   // The signed-in account's email, or the profile's work email as a fallback.
   const session = await getSession();
+  // Their profile photo (My profile), if they added one
+  const photo = await prisma.employeePhoto.findUnique({
+    where: { employeeId: employee.id },
+    select: { updatedAt: true },
+  });
   const profile = {
     name: employee.fullName,
     jobTitle: employee.jobTitle,
     email: session?.user.email ?? employee.email,
+    photoUrl: photo ? photoUrl(employee.id, photo.updatedAt) : null,
   };
   // Unread Calendar notifications on the existing Calendar item (never
   // throws), for IT admins the connector requests waiting for them, and for

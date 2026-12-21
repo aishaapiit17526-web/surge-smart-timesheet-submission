@@ -164,6 +164,8 @@ model EmployeeProfile {
   employmentType EmploymentType @default(FULL_TIME)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
+  // The person's own profile photo (My profile), if they added one
+  photo          EmployeePhoto?
 
   headOf            Department?         @relation("DepartmentHead")
   managedProjects   Project[]           @relation("ProjectManager")
@@ -757,4 +759,14 @@ model NonWorkingDay {
 
   // Also serves date-range lookups (date is the leading column)
   @@unique([date, type])
+}
+
+// A person's profile photo, added by them on My profile. Kept in the
+// database as a small square JPEG (the browser shrinks it before upload).
+model EmployeePhoto {
+  employeeId String          @id
+  employee   EmployeeProfile @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  data       Bytes
+  mimeType   String
+  updatedAt  DateTime        @updatedAt
 }
