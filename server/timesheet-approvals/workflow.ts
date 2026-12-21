@@ -21,6 +21,7 @@ import {
 } from "@/lib/timesheet/approval-routing";
 import {
   activeSteps,
+  canRecall,
   canonicalEntries,
   dailyRecordedHours,
   entriesInScope,
@@ -40,6 +41,8 @@ export type WorkflowResult<T extends object = object> =
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 const STALE =
   "This timesheet changed since you opened it. Reload the page to see the latest version.";
+const REVIEWER_ACTED =
+  "A reviewer has already acted on this timesheet, so it can't be recalled.";
 
 /** Thrown inside a transaction to roll it back with a message for the person */
 class WorkflowError extends Error {}
@@ -281,6 +284,28 @@ async function audit(
   });
 }
 
+/**
+ * The status a week was last submitted from: "DRAFT", or "REJECTED" when a
+ * reviewer had sent the whole week back. Null for weeks submitted before
+ * submissions were written to the history.
+ */
+export async function lastSubmittedFrom(
+  tx: Tx,
+  timesheetId: string,
+): Promise<string | null> {
+  const event = await tx.auditLog.findFirst({
+    where: {
+      entityType: "Timesheet",
+      entityId: timesheetId,
+      action: "TIMESHEET_SUBMITTED",
+    },
+    orderBy: { createdAt: "desc" },
+    select: { details: true },
+  });
+  const from = (event?.details as Record<string, unknown> | null | undefined)?.fromStatus;
+  return typeof from === "string" ? from : null;
+}
+
 /** The role an actor acted in, for the history */
 function actorRoleOf(step: { reviewerRole: string }): string {
   return REVIEWER_ROLE_LABELS[step.reviewerRole as keyof typeof REVIEWER_ROLE_LABELS] ?? step.reviewerRole;
@@ -413,7 +438,7 @@ const reviewLink = (timesheetId: string) => `/approvals/${timesheetId}`;
 const timesheetLink = (weekStart: string) => `/timesheet?week=${weekStart}`;
 
 // ---------------------------------------------------------------------------
-// Employee: submit, correct, resubmit, check routing
+// Employee: submit, recall, correct, resubmit, check routing
 // ---------------------------------------------------------------------------
 
 /** Submits a week once; works out and saves its review steps. */
@@ -489,6 +514,80 @@ export async function submitForApproval(
       timesheetId: timesheet.id,
       issues: plan.flatMap((step) => (step.issue ? [step.issue] : [])),
     };
+  });
+}
+
+/**
+ * Takes a submitted week back to a draft, as long as no reviewer has acted.
+ * The version stays as it is, so a reviewer's open page can't approve the
+ * week, and the review steps are superseded, so submitting again opens them
+ * (and their overdue clock) from the start. The time entries aren't touched.
+ */
+export async function recallTimesheet(
+  db: Db,
+  employeeId: string,
+  timesheetId: string,
+  expectedVersion: number,
+  now: Date = new Date(),
+): Promise<WorkflowResult> {
+  return run(db, async (tx) => {
+    await lockTimesheet(tx, timesheetId);
+    const timesheet = await tx.timesheet.findUnique({
+      where: { id: timesheetId },
+      include: {
+        employee: { select: { fullName: true } },
+        reviews: true,
+        _count: { select: { entryReturns: true } },
+      },
+    });
+    if (!timesheet || timesheet.employeeId !== employeeId) {
+      throw new WorkflowError("This timesheet no longer exists.");
+    }
+    if (timesheet.submissionVersion !== expectedVersion) throw new WorkflowError(STALE);
+    if (
+      !canRecall({
+        status: timesheet.status,
+        steps: timesheet.reviews,
+        hasReturns: timesheet._count.entryReturns > 0,
+        submittedFrom: await lastSubmittedFrom(tx, timesheetId),
+      })
+    ) {
+      // Already a draft, e.g. recalled in another tab: no reviewer did that
+      throw new WorkflowError(timesheet.status === "DRAFT" ? STALE : REVIEWER_ACTED);
+    }
+
+    const active = activeSteps(timesheet.reviews);
+    const pending = active.filter((step) => step.status === "PENDING");
+    await tx.timesheet.update({
+      where: { id: timesheetId },
+      data: { status: "DRAFT", submittedAt: null },
+    });
+    await tx.timesheetReview.updateMany({
+      where: { id: { in: active.map((step) => step.id) } },
+      data: { status: "SUPERSEDED", version: { increment: 1 } },
+    });
+
+    await audit(tx, now, employeeId, "TIMESHEET_RECALLED", timesheetId, {
+      actorRole: "Employee",
+      fromStatus: "SUBMITTED",
+      toStatus: "DRAFT",
+      version: timesheet.submissionVersion,
+    });
+
+    const hr = await tx.employeeProfile.findMany({
+      where: { systemRole: "HR", isActive: true },
+      select: { id: true },
+    });
+    const name = timesheet.employee.fullName;
+    const week = weekRangeLabel(dateString(timesheet.weekStart));
+    await notify(tx, recipientsOf(pending, hr.map((h) => h.id), employeeId), {
+      type: "TIMESHEET_RECALLED",
+      title: `Timesheet recalled: ${name}`,
+      body: `${name} recalled ${week}. You don't need to review it.`,
+      // Not the review page: it can't be opened while the week is a draft
+      linkPath: "/approvals",
+    });
+    return {};
   });
 }
 

@@ -121,7 +121,7 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
       <section aria-label="Summary" className="glass grid grid-cols-2 gap-4 rounded-[22px] px-5 py-4 desktop:grid-cols-5">
         <Fact label="Employee no." value={detail.employee.employeeNo} />
         <Fact label="Submitted" value={formatMoment(detail.submittedAt) || "—"} />
-        <Fact label="Version" value={detail.submissionVersion > 1 ? `${detail.submissionVersion} (resubmitted)` : "1"} />
+        <Fact label="Version" value={detail.resubmitted ? `${detail.submissionVersion} (resubmitted)` : String(Math.max(1, detail.submissionVersion))} />
         <Fact label={full ? "Recorded this week" : "Hours you review"} value={formatHoursShort(full ? detail.totals.all : detail.totals.reviewed)} />
         {full ? (
           <Fact

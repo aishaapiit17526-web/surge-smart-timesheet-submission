@@ -34,6 +34,7 @@ import {
 import {
   correctReturnedCell,
   correctReturnedEntry,
+  recallTimesheet,
   removeReturnedEntry,
   rerouteTimesheet,
   resubmitCorrections,
@@ -191,6 +192,29 @@ export async function submitTimesheet(
 
   refresh();
   return { ok: true };
+}
+
+/**
+ * Takes the signed-in person's submitted week back, so it can be changed and
+ * submitted again. Refused once a reviewer has acted on it.
+ */
+export async function recallWeek(
+  timesheetId: string,
+  submissionVersion: number,
+): Promise<ActionResult> {
+  const employee = await requireEmployee();
+  if (typeof timesheetId !== "string" || !Number.isInteger(submissionVersion)) {
+    return INVALID;
+  }
+  const result = await recallTimesheet(
+    prisma,
+    employee.id,
+    timesheetId,
+    submissionVersion,
+  );
+  // Also when it was refused: the week changed, so Recall must disappear
+  refresh();
+  return result.ok ? { ok: true } : result;
 }
 
 /**

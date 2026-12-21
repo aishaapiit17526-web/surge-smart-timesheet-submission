@@ -480,6 +480,7 @@ enum CalendarNotificationType {
   TIMESHEET_CHANGES_REQUESTED
   TIMESHEET_RESUBMITTED
   TIMESHEET_APPROVED
+  TIMESHEET_RECALLED
 }
 
 // One shared record per commitment; people are linked via CommitmentParticipant.
@@ -636,7 +637,7 @@ enum TimesheetReviewStatus {
   PENDING
   APPROVED
   CHANGES_REQUESTED
-  SUPERSEDED // the scope left the week after a correction (kept for history)
+  SUPERSEDED // the scope left the week after a correction, or the week was recalled (kept for history)
 }
 
 enum TimesheetReviewerRole {

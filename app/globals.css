@@ -86,6 +86,41 @@
     0 30px 80px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --backdrop: rgba(0, 0, 0, 0.28);
 
+  /* My timesheet: the smoky glass of the "Submitted" and "Recalled" pop-ups,
+     the same in both themes */
+  --smoke-filter: blur(9px) saturate(1.9) brightness(0.52);
+  --smoke-tint: linear-gradient(
+    180deg,
+    rgba(82, 79, 84, 0.26),
+    rgba(58, 55, 60, 0.26)
+  );
+  --smoke-rim:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.26),
+    0 0 0 0.5px rgba(20, 16, 24, 0.35);
+
+  /* My timesheet: the question before submitting. Light grey glass here,
+     the smoky glass in the dark theme. */
+  --question-text: #131315;
+  --question-backdrop: rgba(22, 18, 26, 0.2);
+  --question-filter: blur(7px) saturate(1.7);
+  --question-tint: linear-gradient(
+    180deg,
+    rgba(250, 250, 252, 0.62),
+    rgba(242, 242, 244, 0.78) 16%,
+    rgba(242, 242, 244, 0.78) 84%,
+    rgba(240, 240, 242, 0.6)
+  );
+  --question-rim:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1.5px 1px rgba(255, 255, 255, 0.7),
+    inset 0 -8px 12px -8px rgba(60, 50, 66, 0.22),
+    0 0 0 0.5px rgba(60, 50, 66, 0.28);
+  --question-line: rgba(40, 34, 46, 0.16);
+  --question-hover: rgba(40, 34, 46, 0.06);
+
   /* "Active" status pill and its glowing dot */
   --status-active-text: #14532d;
   --status-active-bg: rgba(22, 163, 74, 0.12);
@@ -157,6 +192,14 @@
   --dialog-shadow:
     0 30px 80px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   --backdrop: rgba(0, 0, 0, 0.55);
+
+  --question-text: #ffffff;
+  --question-backdrop: var(--backdrop);
+  --question-filter: var(--smoke-filter);
+  --question-tint: var(--smoke-tint);
+  --question-rim: var(--smoke-rim);
+  --question-line: rgba(255, 255, 255, 0.24);
+  --question-hover: rgba(255, 255, 255, 0.08);
 
   --status-active-text: #86efac;
   --status-active-bg: rgba(34, 197, 94, 0.14);
@@ -331,6 +374,279 @@ body {
     outline-offset: 2px;
   }
 
+  /*
+   * My timesheet: the "Submitted" and "Recalled" pop-ups at the bottom right.
+   * Each starts as a circle with its icon, then opens to the left. The box
+   * itself never fades in: that would stop the glass from seeing the page.
+   */
+  .week-toast-area {
+    --toast-width: min(344px, calc(100vw - 48px));
+    position: fixed;
+    right: 24px;
+    bottom: 32px;
+    z-index: 40;
+  }
+
+  .week-toast {
+    position: relative;
+    width: var(--toast-width);
+    height: 52px;
+    border-radius: 26px;
+    color: #ffffff;
+    box-shadow:
+      0 1px 2px rgba(20, 16, 24, 0.12),
+      0 16px 36px rgba(20, 16, 24, 0.26);
+    animation:
+      toast-appear 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+      toast-open 0.46s cubic-bezier(0.3, 0, 0.1, 1) 0.5s both;
+  }
+
+  .week-toast[data-closing] {
+    animation:
+      toast-appear 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+      toast-open 0.46s cubic-bezier(0.3, 0, 0.1, 1) 0.5s both,
+      toast-close 0.2s ease-in both;
+  }
+
+  /* Cuts off what doesn't fit while the box is still opening */
+  .week-toast-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
+  .week-toast-glass {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--toast-width);
+    height: 100%;
+    border-radius: inherit;
+    background: var(--smoke-tint);
+    -webkit-backdrop-filter: var(--smoke-filter);
+    backdrop-filter: var(--smoke-filter);
+  }
+
+  .week-toast-glint {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 90px;
+    height: 100%;
+    background: linear-gradient(
+      100deg,
+      rgba(255, 255, 255, 0),
+      rgba(255, 255, 255, 0.26),
+      rgba(255, 255, 255, 0)
+    );
+    pointer-events: none;
+    animation: toast-glint 0.8s ease-in-out 0.62s both;
+  }
+
+  .week-toast-rim {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--smoke-rim);
+    pointer-events: none;
+  }
+
+  .week-toast-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    width: var(--toast-width);
+    height: 100%;
+    align-items: center;
+  }
+
+  .week-toast-icon {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    flex: none;
+    place-items: center;
+  }
+
+  .week-toast-icon path {
+    stroke-dasharray: 20;
+    animation: toast-draw 0.3s cubic-bezier(0.5, 0.1, 0.3, 1) 0.14s both;
+  }
+
+  .week-toast-text {
+    min-width: 0;
+    flex: 1;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 18px;
+    animation: toast-fade 0.25s ease 0.68s both;
+  }
+
+  .week-toast-recall,
+  .week-toast-close {
+    height: 44px;
+    flex: none;
+    animation: toast-fade 0.25s ease 0.75s both;
+  }
+
+  .week-toast-recall {
+    border-left: 1px solid rgba(255, 255, 255, 0.24);
+    padding: 0 14px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .week-toast-close {
+    display: grid;
+    width: 44px;
+    margin-right: 6px;
+    place-items: center;
+    color: #f2f2f4;
+  }
+
+  .week-toast-recall:focus-visible,
+  .week-toast-close:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: -4px;
+    border-radius: 22px;
+  }
+
+  /* My timesheet: "Are you sure you want to submit this timesheet?" */
+  .submit-question {
+    width: 360px;
+    border-radius: 16px;
+    color: var(--question-text);
+    box-shadow:
+      0 1px 2px rgba(20, 16, 24, 0.12),
+      0 24px 60px rgba(20, 16, 24, 0.3);
+    animation: question-open 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .submit-question::backdrop {
+    background: var(--question-backdrop);
+  }
+
+  .submit-question-glass,
+  .submit-question-rim {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .submit-question-glass {
+    background: var(--question-tint);
+    -webkit-backdrop-filter: var(--question-filter);
+    backdrop-filter: var(--question-filter);
+  }
+
+  .submit-question-rim {
+    box-shadow: var(--question-rim);
+    pointer-events: none;
+  }
+
+  .submit-question-title {
+    position: relative;
+    margin: 0;
+    padding: 24px 24px 22px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 28px;
+    letter-spacing: -0.012em;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .submit-question-answers {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: 52px;
+    border-top: 1px solid var(--question-line);
+  }
+
+  .submit-question-answers button {
+    border-bottom-left-radius: 16px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .submit-question-answers button + button {
+    border-left: 1px solid var(--question-line);
+    border-radius: 0 0 16px;
+    font-weight: 600;
+  }
+
+  .submit-question-answers button:hover {
+    background: var(--question-hover);
+  }
+
+  .submit-question-answers button:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -4px;
+  }
+
+  /* Both, in Chrome and Edge: the page bends a little at the edges of the
+     glass. glass-lens.tsx makes the filters and sets data-lens. */
+  @media not (prefers-reduced-transparency: reduce) {
+    .week-toast-glass[data-lens],
+    .dark .submit-question-glass[data-lens] {
+      backdrop-filter: blur(9px) var(--lens) saturate(1.9) brightness(0.52);
+    }
+
+    .submit-question-glass[data-lens] {
+      backdrop-filter: var(--soft-lens) saturate(1.7);
+    }
+  }
+
+  /* Both: solid where blur isn't supported... */
+  @supports not (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    .week-toast-glass {
+      background: #3b3a3e;
+    }
+
+    .submit-question-glass {
+      background: var(--surface);
+    }
+  }
+
+  /* ...or when the person asked for less transparency */
+  @media (prefers-reduced-transparency: reduce) {
+    .week-toast-glass {
+      background: #3b3a3e;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    .submit-question-glass {
+      background: var(--surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* No movement for people who asked for less: everything is simply there */
+  @media (prefers-reduced-motion: reduce) {
+    .week-toast,
+    .week-toast-icon path,
+    .week-toast-text,
+    .week-toast-recall,
+    .week-toast-close,
+    .submit-question {
+      animation: none;
+    }
+
+    .week-toast-glint,
+    .week-toast[data-closing] {
+      display: none;
+    }
+  }
+
   /* Green dot of the "Active" status pill: glows like a bulb, and stays
      still for people who asked for less motion */
   .status-bulb {
@@ -345,6 +661,57 @@ body {
     .status-bulb {
       animation: none;
     }
+  }
+}
+
+/* My timesheet: the "Submitted" and "Recalled" pop-ups */
+@keyframes toast-appear {
+  from {
+    transform: scale(0.2);
+  }
+}
+
+@keyframes toast-open {
+  from {
+    width: 52px;
+  }
+}
+
+@keyframes toast-draw {
+  from {
+    stroke-dashoffset: 20;
+    opacity: 0;
+  }
+}
+
+@keyframes toast-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Crosses once, then stays outside the box */
+@keyframes toast-glint {
+  from {
+    transform: translateX(-90px);
+  }
+  to {
+    transform: translateX(390px);
+  }
+}
+
+@keyframes toast-close {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* My timesheet: the question before submitting. It doesn't fade in: that
+   would stop its glass from seeing the page. */
+@keyframes question-open {
+  from {
+    transform: translateY(8px) scale(0.92);
   }
 }
 
