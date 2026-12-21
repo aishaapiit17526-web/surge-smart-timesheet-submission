@@ -12,6 +12,7 @@
     "format": "prettier --write .",
     "postinstall": "prisma generate",
     "seed:calendar": "tsx prisma/seed-calendar.ts",
+    "seed:calendar-autofill": "tsx prisma/seed-calendar-autofill.ts",
     "seed:approvals": "tsx prisma/seed-approvals.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
     "seed:tasks": "tsx prisma/seed-tasks.ts",
