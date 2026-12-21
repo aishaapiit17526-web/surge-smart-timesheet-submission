@@ -141,7 +141,7 @@ export function ApprovalProgress({ approval }: { approval: WeekApproval }) {
 
       <details className="group">
         <summary className="focus-ring text-link inline-flex min-h-11 cursor-pointer items-center rounded text-sm font-medium">
-          Approval history ({approval.history.length})
+          Activity ({approval.history.length})
         </summary>
         <div className="pt-2">
           <HistoryList events={approval.history} />

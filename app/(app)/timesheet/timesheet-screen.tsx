@@ -10,6 +10,7 @@ import {
   useTransition,
 } from "react";
 import { CalendarIcon, TickIcon } from "@/components/layout/icons";
+import { TimesheetAlerts } from "@/components/layout/timesheet-alerts";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
 import { isAddable, type CalendarItem } from "@/lib/timesheet/calendar-suggestions";
 import { previewCopy } from "@/lib/timesheet/copy-week";
@@ -18,6 +19,7 @@ import {
   formatCellHours,
   formatDuration,
   gridDayTotals,
+  hoursShortOfTarget,
   weekOvertime,
   type GridWeek,
   type TaskOption,
@@ -101,7 +103,10 @@ export function TimesheetScreen({
   const dayTotals = gridDayTotals(week.groups);
   const total = dayTotals.reduce((sum, hours) => sum + hours, 0);
   const target = week.targetHours;
+  // Only hours above the week's target count as overtime
   const overtime = weekOvertime(dayTotals, target);
+  // A first submit needs the week's full hours; corrections don't
+  const shortBy = week.mode === "edit" ? hoursShortOfTarget(total, target) : 0;
 
   const shownTaskIds = new Set(
     week.groups.flatMap((group) =>
@@ -296,8 +301,7 @@ export function TimesheetScreen({
                 tabIndex={-1}
                 className="font-heading text-ink desktop:text-[36px] m-0 mt-2 text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] outline-none"
               >
-                My timesheet,{" "}
-                <span className="font-light">{weekRangeLabel(week.weekStart)}.</span>
+                My timesheet
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -311,7 +315,12 @@ export function TimesheetScreen({
                     hideCopy();
                     setAsking(true);
                   }}
-                  disabled={total === 0}
+                  disabled={total === 0 || shortBy > 0}
+                  title={
+                    shortBy > 0
+                      ? `Add ${formatDuration(shortBy)} more to submit this week`
+                      : undefined
+                  }
                   // Not `disabled` while submitting: that would lose the focus
                   aria-disabled={submitting || undefined}
                   className="focus-ring bg-brand-strong shadow-button-red inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-[22px] text-sm font-semibold text-white disabled:opacity-60 aria-disabled:opacity-60"
@@ -394,6 +403,9 @@ export function TimesheetScreen({
             </div>
           </header>
 
+          {/* Approved, sent back and resubmitted timesheets */}
+          <TimesheetAlerts />
+
           <p role="status" className="text-sub m-0 min-h-0 text-sm empty:hidden">
             {message}
           </p>
@@ -425,6 +437,14 @@ export function TimesheetScreen({
             </section>
           )}
 
+          {/* The week being shown, above its hours */}
+          <h2 className="font-heading text-ink m-0 -mb-2 text-[22px] leading-tight font-semibold tracking-[-0.01em]">
+            {weekRangeLabel(week.weekStart)}
+            {week.weekStart === currentWeekStart && (
+              <span className="text-sub ml-2 text-sm font-normal">This week</span>
+            )}
+          </h2>
+
           <div className="glass flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[22px] px-5 py-4">
             <p className="m-0">
               <span className="text-ink text-[30px] font-semibold">
@@ -455,6 +475,11 @@ export function TimesheetScreen({
               <span className="bg-danger-bg text-danger rounded-full px-3 py-1 text-xs font-semibold">
                 {formatDuration(overtime)} overtime
               </span>
+            )}
+            {canSubmit && shortBy > 0 && (
+              <p className="text-sub m-0 w-full text-sm">
+                Add {formatDuration(shortBy)} more to submit. A week needs {target} hours.
+              </p>
             )}
             {target < STANDARD_WEEK_HOURS && (
               <p className="text-sub m-0 w-full text-sm">

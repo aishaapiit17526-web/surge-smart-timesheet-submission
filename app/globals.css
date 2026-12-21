@@ -777,3 +777,16 @@ body {
     transform: scaleX(1);
   }
 }
+
+/*
+ * Settings > Accessibility > Text size. The app's sizes are mostly in px,
+ * so the whole page is zoomed (like the browser's own zoom) rather than only
+ * the root font size. lib/text-size.ts sets data-text-size on <html>.
+ */
+html[data-text-size="large"] {
+  zoom: 1.15;
+}
+
+html[data-text-size="larger"] {
+  zoom: 1.3;
+}

@@ -1,15 +1,6 @@
 // Decorative background behind the signed-in app, from the design: a soft
-// red glow at the bottom, faint guide lines, a grey curve and the stepped red
-// line with square markers. Colours come from the theme variables in globals.css.
-
-const MARKERS: Array<[number, number]> = [
-  [295, 815],
-  [435, 695],
-  [635, 695],
-  [775, 555],
-  [975, 555],
-  [1115, 395],
-];
+// red glow at the bottom, faint guide lines and a grey curve. Colours come
+// from the theme variables in globals.css.
 
 export function AppBackground() {
   return (
@@ -43,23 +34,6 @@ export function AppBackground() {
           strokeWidth={1.5}
           style={{ stroke: "var(--curve)" }}
         />
-        <path
-          d="M-10 820 H300 C360 820 380 700 440 700 H640 C700 700 720 560 780 560 H980 C1040 560 1060 400 1120 400 H1450"
-          fill="none"
-          strokeWidth={3}
-          strokeOpacity={0.35}
-          style={{ stroke: "var(--brand)" }}
-        />
-        {MARKERS.map(([x, y]) => (
-          <rect
-            key={`${x}-${y}`}
-            x={x}
-            y={y}
-            width={10}
-            height={10}
-            style={{ fill: "var(--marker)" }}
-          />
-        ))}
       </svg>
     </div>
   );

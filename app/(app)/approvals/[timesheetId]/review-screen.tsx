@@ -112,7 +112,10 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
             {detail.warnings.map((warning) => (
               <li key={warning.code} className="text-body">
-                <b className="text-danger font-semibold">{warning.label}:</b> {warning.detail}
+                <b className={`font-semibold ${warning.code === "LONG_DAY" ? "text-ink" : "text-danger"}`}>
+                  {warning.label}:
+                </b>{" "}
+                {warning.detail}
               </li>
             ))}
           </ul>
@@ -126,7 +129,7 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
         <Fact label={full ? "Recorded this week" : "Hours you review"} value={formatHoursShort(full ? detail.totals.all : detail.totals.reviewed)} />
         {full ? (
           <Fact
-            label="Week in My timesheet (incl. paid breaks)"
+            label="Week in My timesheet"
             value={`${formatHoursShort(detail.totals.reported)} of ${formatHoursShort(detail.totals.weeklyTarget)}`}
           />
         ) : (
@@ -372,10 +375,6 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
                     Request changes{detail.actionable.length > 1 ? `: ${step.scope}` : ""}
                   </button>
                 ))}
-                <p className="text-sub m-0 text-xs">
-                  You can&apos;t edit recorded hours. Request changes to send entries back to{" "}
-                  {detail.employee.name}.
-                </p>
               </>
             )}
           </Panel>
@@ -400,7 +399,7 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
             </ul>
           </Panel>
 
-          <Panel title="Approval history" id={`${id}-history`}>
+          <Panel title="Activity" id={`${id}-history`}>
             <HistoryList events={detail.history} />
           </Panel>
         </div>

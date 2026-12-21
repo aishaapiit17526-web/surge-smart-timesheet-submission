@@ -21,6 +21,7 @@ import {
 } from "@/lib/timesheet/approval-routing";
 import {
   activeSteps,
+  RECALL_WINDOW_HOURS,
   canRecall,
   canonicalEntries,
   dailyRecordedHours,
@@ -31,7 +32,12 @@ import {
   type FingerprintEntry,
 } from "@/lib/timesheet/approval-status";
 import { keepCalendarLinks } from "@/lib/timesheet/calendar-links";
-import { durationHours, weekRangeLabel } from "@/lib/timesheet/week";
+import { formatDuration, hoursShortOfTarget } from "@/lib/timesheet/grid";
+import { addDays, durationHours, weekRangeLabel } from "@/lib/timesheet/week";
+import {
+  nonWorkingDateSet,
+  weeklyTargetHours,
+} from "@/lib/timesheet/working-days";
 
 type Tx = Prisma.TransactionClient;
 export type Db = PrismaClient;
@@ -471,6 +477,30 @@ export async function submitForApproval(
       throw new WorkflowError("This week has already been submitted.");
     }
 
+    // A week needs its target hours (35, less 7 for each holiday) first
+    const logged = await tx.timesheetEntry.findMany({
+      where: { timesheetId: timesheet.id },
+      select: { hours: true, startTime: true, endTime: true },
+    });
+    const holidays = await tx.nonWorkingDay.findMany({
+      where: {
+        date: {
+          gte: new Date(`${weekStart}T00:00:00Z`),
+          lte: new Date(`${addDays(weekStart, 6)}T00:00:00Z`),
+        },
+      },
+      select: { date: true },
+    });
+    const short = hoursShortOfTarget(
+      logged.reduce((sum, entry) => sum + entryHours(entry), 0),
+      weeklyTargetHours(weekStart, nonWorkingDateSet(holidays.map((d) => ({ date: dateString(d.date) })))),
+    );
+    if (short > 0) {
+      throw new WorkflowError(
+        `Add ${formatDuration(short)} more before submitting. A week needs its full hours.`,
+      );
+    }
+
     const plan = planApprovalRoute(input, rules);
     const version = timesheet.submissionVersion + 1;
     await tx.timesheet.update({
@@ -551,10 +581,21 @@ export async function recallTimesheet(
         steps: timesheet.reviews,
         hasReturns: timesheet._count.entryReturns > 0,
         submittedFrom: await lastSubmittedFrom(tx, timesheetId),
+        submittedAt: timesheet.submittedAt,
+        now,
       })
     ) {
       // Already a draft, e.g. recalled in another tab: no reviewer did that
-      throw new WorkflowError(timesheet.status === "DRAFT" ? STALE : REVIEWER_ACTED);
+      if (timesheet.status === "DRAFT") throw new WorkflowError(STALE);
+      const late =
+        timesheet.submittedAt &&
+        now.getTime() - timesheet.submittedAt.getTime() >
+          RECALL_WINDOW_HOURS * 60 * 60 * 1000;
+      throw new WorkflowError(
+        late
+          ? `A timesheet can only be recalled within ${RECALL_WINDOW_HOURS} hours of submitting it.`
+          : REVIEWER_ACTED,
+      );
     }
 
     const active = activeSteps(timesheet.reviews);

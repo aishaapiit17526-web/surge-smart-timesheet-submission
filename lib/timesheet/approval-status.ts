@@ -73,8 +73,12 @@ export function hasRoutingIssue(step: StepState): boolean {
   return step.issue !== null && step.status !== "APPROVED";
 }
 
+/** How long after submitting a week can still be taken back */
+export const RECALL_WINDOW_HOURS = 24;
+
 /**
- * Can the employee take a submitted week back? Only until a reviewer acts:
+ * Can the employee take a submitted week back? Only within 24 hours of
+ * submitting it, and only until a reviewer acts:
  * one approval or change request ends it, even when it was superseded later.
  * A week a reviewer sent back before can't be recalled either. The version
  * isn't part of the rule: a week that was recalled and submitted again can
@@ -88,9 +92,18 @@ export function canRecall(week: {
   hasReturns: boolean;
   /** The status the week was last submitted from, or null when not known */
   submittedFrom: string | null;
+  /** When it was submitted, and the time now. Without them the 24 hours
+      aren't checked. */
+  submittedAt?: Date | null;
+  now?: Date;
 }): boolean {
+  const withinWindow =
+    !week.submittedAt ||
+    (week.now ?? new Date()).getTime() - week.submittedAt.getTime() <=
+      RECALL_WINDOW_HOURS * 60 * 60 * 1000;
   return (
     week.status === "SUBMITTED" &&
+    withinWindow &&
     !week.hasReturns &&
     week.submittedFrom !== "REJECTED" &&
     week.steps.every(
@@ -291,7 +304,7 @@ export type WarningCode =
   | "EXCEPTION";
 
 export const WARNING_LABELS: Record<WarningCode, string> = {
-  LONG_DAY: "Long working day",
+  LONG_DAY: "Long day",
   OVERDUE: "Overdue review",
   RESUBMITTED: "Resubmitted",
   ROUTING_ISSUE: "Missing reviewer",
@@ -303,8 +316,8 @@ export const WARNING_LABELS: Record<WarningCode, string> = {
  * at the details. An overdue review is about the reviewer, not the hours,
  * so it doesn't.
  */
+// A long day is only a note: it doesn't stop a week being approved with others
 export const BULK_BLOCKING_WARNINGS: readonly WarningCode[] = [
-  "LONG_DAY",
   "RESUBMITTED",
   "ROUTING_ISSUE",
   "EXCEPTION",

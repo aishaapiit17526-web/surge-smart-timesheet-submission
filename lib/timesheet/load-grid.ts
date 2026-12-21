@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { loadWeekApprovals } from "@/server/timesheet-approvals/queries";
 import { entryHours } from "@/server/timesheet-approvals/workflow";
 import {
+  ALL_CATEGORIES,
   INTERNAL_CATEGORIES,
   roundHours,
   type CellNote,
@@ -33,7 +34,9 @@ import {
 /** Weeks before this one in the week picker */
 export const PAST_WEEKS = 7;
 /** Weeks after this one in the week picker */
-export const FUTURE_WEEKS = 2;
+// Weeks that haven't started can't be filled in, so none are shown: the
+// newest week is this one
+export const FUTURE_WEEKS = 0;
 
 const toDateString = (date: Date) => date.toISOString().slice(0, 10);
 const toDbDate = (date: string) => new Date(`${date}T00:00:00Z`);
@@ -253,7 +256,7 @@ export async function loadTimesheetGrid(
       }
     } else {
       mode = "readonly";
-      chip = "Pending approval";
+      chip = "Pending Approval";
       sub = submitted ? `Submitted ${shortDate(submitted)}` : "Submitted";
     }
 
@@ -294,7 +297,7 @@ export async function loadTimesheetGrid(
     function rowForCategory(category: InternalCategory): GridRow {
       let row = categoryRows.get(category);
       if (!row) {
-        const info = INTERNAL_CATEGORIES.find((c) => c.value === category)!;
+        const info = ALL_CATEGORIES.find((c) => c.value === category)!;
         row = {
           id: `cat:${category}`,
           ref: { category },
@@ -403,7 +406,7 @@ export async function loadTimesheetGrid(
       });
     }
     const internalRows = [
-      ...INTERNAL_CATEGORIES.map((c) => categoryRows.get(c.value)).filter(
+      ...ALL_CATEGORIES.map((c) => categoryRows.get(c.value)).filter(
         (row): row is GridRow => row !== undefined,
       ),
       ...[...oldRows.values()]
@@ -413,8 +416,10 @@ export async function loadTimesheetGrid(
     if (internalRows.length > 0) {
       groups.push({
         id: "internal",
-        name: "Internal",
-        sub: "not a project task",
+        // Not shown as a heading on the grid; the hours form shows it
+        // under the row name
+        name: "General work",
+        sub: "not for a project",
         rows: internalRows,
       });
     }

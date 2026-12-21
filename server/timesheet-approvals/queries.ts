@@ -870,7 +870,7 @@ export async function getReviewDetail(
             .filter((e) => !(e.startTime && e.endTime))
             .reduce((s, e) => s + e.h, 0),
       ),
-      // 40 h less 8 h per weekday non-working day, as on My timesheet
+      // 35 h less 7 h per weekday non-working day, as on My timesheet
       weeklyTarget: weeklyTargetHours(
         dateString(timesheet.weekStart),
         nonWorkingDateSet(
@@ -1000,6 +1000,8 @@ export async function loadWeekApprovals(
         steps: timesheet.reviews,
         hasReturns,
         submittedFrom: await lastSubmittedFrom(prisma, timesheet.id),
+        submittedAt: timesheet.submittedAt,
+        now,
       }),
       canReroute: status === "ROUTING_ISSUE" || status === "NOT_ROUTED",
       history: await loadHistory(timesheet.id, () => true, true),

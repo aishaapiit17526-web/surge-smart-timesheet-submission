@@ -25,7 +25,7 @@ const PENDING: GridWeek = {
   submissionVersion: 3,
   canRecall: true,
   mode: "readonly",
-  chip: "Pending approval",
+  chip: "Pending Approval",
   sub: "",
   statusDetail: "",
   // Submit is only on for a week with hours in it
@@ -135,7 +135,7 @@ describe("the Recall button", () => {
     expect(document.activeElement).toBe(recall);
     // The week's status doesn't change until the recall is done
     expect(screen.getByText("Submitted")).toBeTruthy();
-    expect(screen.getByText("View only, pending approval")).toBeTruthy();
+    expect(screen.getByText("View Only · Pending Approval")).toBeTruthy();
     await finish({ ok: true }, DRAFT);
   });
 

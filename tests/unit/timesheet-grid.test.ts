@@ -3,7 +3,10 @@ import {
   MAX_DAY_HOURS,
   checkCell,
   clampHours,
-  dayOvertime,
+  INTERNAL_CATEGORIES,
+  hoursShortOfTarget,
+  isInternalCategory,
+  isLongDay,
   formatDuration,
   gridDayTotals,
   isQuarterHour,
@@ -104,16 +107,31 @@ describe("notes on parts of the hours", () => {
 });
 
 describe("overtime", () => {
-  it("counts hours above 8 on a day", () => {
-    expect(dayOvertime(10)).toBe(2);
-    expect(dayOvertime(7.5)).toBe(0);
+  it("only counts hours above the week's target (35 h)", () => {
+    expect(weekOvertime([7, 7, 7, 7, 7])).toBe(0);
+    expect(weekOvertime([8, 8, 8, 8, 8])).toBe(5);
+    // One long day is not overtime when the week is under 35 hours
+    expect(weekOvertime([10, 0, 0, 0, 0])).toBe(0);
+    expect(weekOvertime([9, 0, 0, 0, 0])).toBe(0);
+    // A short week (one holiday) has a lower target
+    expect(weekOvertime([10, 8, 8, 8, 0], 28)).toBe(6);
   });
 
-  it("counts hours above 40 in a week, or above 8 a day if that is more", () => {
-    expect(weekOvertime([8, 8, 8, 8, 8])).toBe(0);
-    expect(weekOvertime([9, 9, 9, 9, 9])).toBe(5);
-    // A 10-hour Monday in a short week is still 2 hours of overtime
-    expect(weekOvertime([10, 0, 0, 0, 0])).toBe(2);
+  it("marks a day over 10 hours as a long day", () => {
+    expect(isLongDay(10)).toBe(false);
+    expect(isLongDay(10.25)).toBe(true);
+  });
+
+  it("says how many hours are still needed to submit", () => {
+    expect(hoursShortOfTarget(30, 35)).toBe(5);
+    expect(hoursShortOfTarget(35, 35)).toBe(0);
+    expect(hoursShortOfTarget(40, 35)).toBe(0);
+    expect(hoursShortOfTarget(21, 21)).toBe(0);
+  });
+
+  it("no longer offers Admin, but still knows it", () => {
+    expect(INTERNAL_CATEGORIES.map((c) => c.value)).toEqual(["MEETING", "TRAINING", "OTHER"]);
+    expect(isInternalCategory("ADMIN")).toBe(true);
   });
 
   it("adds up each day across the rows", () => {

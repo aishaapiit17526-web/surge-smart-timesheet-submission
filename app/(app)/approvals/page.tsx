@@ -1,3 +1,4 @@
+import { TimesheetAlerts } from "@/components/layout/timesheet-alerts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -86,6 +87,9 @@ export default async function ApprovalsPage({
         title="Time approvals"
         description="Weekly timesheets that need your review, and where the others are."
       />
+
+      {/* Resubmitted timesheets (and the manager's own approved or sent-back weeks) */}
+      <TimesheetAlerts />
 
       <nav aria-label="Approval lists">
         <ul className="glass m-0 inline-flex list-none flex-wrap gap-1 rounded-full p-1">

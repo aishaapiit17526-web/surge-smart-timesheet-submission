@@ -3,17 +3,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarIcon, LockIcon } from "@/components/layout/icons";
 import {
-  dayOvertime,
+  MAX_DAY_HOURS,
   formatCellHours,
   formatDuration,
   gridDayTotals,
+  isLongDay,
   type GridCell,
   type GridGroup,
   type GridRow,
   type GridWeek,
   type TaskOption,
 } from "@/lib/timesheet/grid";
-import { dateParts, weekDates } from "@/lib/timesheet/week";
+import { dateParts, weekDates, weekRangeLabel } from "@/lib/timesheet/week";
 import { CellEditor } from "./cell-editor";
 import { WeekChipLabel } from "./week-picker";
 
@@ -74,9 +75,14 @@ export function HoursGrid({
   const weekTotal = shownTotals.reduce((sum, hours) => sum + hours, 0);
 
   /** Can this cell's hours be changed now? */
-  function canEdit(row: GridRow, cell: GridCell): boolean {
+  function canEdit(row: GridRow, cell: GridCell, day: number): boolean {
     if (!row.ref) return false;
-    if (week.mode === "edit") return cell.date <= today;
+    if (week.mode === "edit") {
+      if (cell.date > today) return false;
+      // A full day (12 h) takes no more time: an empty box can't be opened.
+      // A box with hours still can, to change or lower them.
+      return cell.hours > 0 || dayTotals[day] < MAX_DAY_HOURS - 1e-9;
+    }
     if (week.mode === "corrections") return cell.returned !== null && cell.entryId !== null;
     return false;
   }
@@ -102,7 +108,7 @@ export function HoursGrid({
     >
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <h2 id="hours-by-task" className="text-ink m-0 text-[15px] font-semibold">
-          Hours by task
+          {weekRangeLabel(week.weekStart)}
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           {jiraNote && week.mode === "edit" && (
@@ -134,7 +140,11 @@ export function HoursGrid({
                   key={date}
                   aria-current={date === today ? "date" : undefined}
                   title={off ? off.names.join(" · ") : undefined}
-                  className={`pt-1.5 pb-3.5 text-center ${date === today ? "bg-timesheet-grey rounded-t-[14px]" : ""}`}
+                  className={`pt-1.5 pb-3.5 text-center ${
+                    date === today
+                      ? "bg-timesheet-grey border-brand mb-1 rounded-[14px] border-2"
+                      : ""
+                  }`}
                 >
                   <span className="text-sub block text-[11px] font-semibold tracking-[0.08em] uppercase">
                     {weekday}
@@ -142,9 +152,13 @@ export function HoursGrid({
                   <span className="text-ink block text-[26px] leading-[1.1] font-bold">
                     {day}
                   </span>
-                  <span className="text-sub block text-[11px]">
-                    {date === today ? "Today" : month}
-                  </span>
+                  {date === today ? (
+                    <span className="text-brand-strong block text-[11px] font-semibold">
+                      Today
+                    </span>
+                  ) : (
+                    <span className="text-sub block text-[11px]">{month}</span>
+                  )}
                   {off && (
                     <span className="text-brand block truncate px-1 text-[11px] font-semibold">
                       {off.names.join(" · ")}
@@ -153,7 +167,9 @@ export function HoursGrid({
                 </span>
               );
             })}
-            <span className="text-sub pb-2 text-center text-[11px]">Total</span>
+            <span className="text-ink pb-2 text-center text-[11px] font-semibold">
+              Total
+            </span>
           </div>
 
           {groups.length === 0 && (
@@ -164,15 +180,9 @@ export function HoursGrid({
 
           {groups.map((group) => (
             <div key={group.id}>
-              {/* Project tasks need no heading; Internal rows get one */}
-              {group.id === "internal" ? (
-                <p className="text-ink m-0 px-1 pt-4 pb-1.5 text-[12.5px] font-semibold">
-                  {group.name}
-                  <span className="text-sub ml-1.5 font-normal">{group.sub}</span>
-                </p>
-              ) : (
-                <div className="pt-3" />
-              )}
+              {/* No headings: each row's own line says what it is for. Meeting,
+                  Training and Other come after a slightly bigger gap. */}
+              <div className={group.id === "internal" ? "pt-5" : "pt-3"} />
               {group.rows.map((row) => {
                 const total = row.cells.reduce((sum, cell) => sum + cell.hours, 0);
                 return (
@@ -193,7 +203,7 @@ export function HoursGrid({
                       const id = `${row.id}|${day}`;
                       const willBeCopied = copied.has(`${row.id}|${cell.date}`);
                       const isOpen = openCell === id && !willBeCopied;
-                      const editable = canEdit(row, cell);
+                      const editable = canEdit(row, cell, day);
                       const viewable = editable || cell.hours > 0;
                       const { weekday, day: dayNumber, month } = dateParts(cell.date);
                       const label = `${weekday} ${dayNumber} ${month}`;
@@ -228,7 +238,8 @@ export function HoursGrid({
                       );
                     })}
 
-                    <span className="text-ink text-center text-sm font-semibold">
+                    {/* The Total column is tinted so it reads apart from the days */}
+                    <span className="bg-ink/6 text-ink grid h-[46px] place-items-center rounded-xl text-sm font-bold">
                       {total ? formatCellHours(total) : "–"}
                     </span>
                   </div>
@@ -245,22 +256,24 @@ export function HoursGrid({
             className={`${columns} border-row-line mt-2 items-start border-t pt-3`}
           >
             <span className="text-ink font-semibold">Day total</span>
-            {shownTotals.map((hours, day) => {
-              const overtime = dayOvertime(hours);
-              return (
-                <span key={days[day]} className="text-center">
-                  <span className="text-ink block text-[15px] font-semibold">
-                    {formatCellHours(hours)}
-                  </span>
-                  {overtime > 0 && (
-                    <span className="text-danger block text-[11px] font-medium">
-                      +{formatDuration(overtime)} overtime
-                    </span>
-                  )}
+            {shownTotals.map((hours, day) => (
+              <span key={days[day]} className="text-center">
+                <span className="text-ink block text-[15px] font-semibold">
+                  {formatCellHours(hours)}
                 </span>
-              );
-            })}
-            <span className="text-ink text-center text-[15px] font-bold">
+                {/* A neutral note: overtime is only counted for the week */}
+                {isLongDay(hours) && (
+                  <span className="text-sub block text-[11px] font-medium">
+                    Long day
+                  </span>
+                )}
+              </span>
+            ))}
+            {/* The week's total stands out from the day totals */}
+            <span
+              aria-label={`Week total: ${formatDuration(weekTotal)}`}
+              className="bg-ink text-background grid h-[46px] place-items-center rounded-xl text-[17px] font-bold"
+            >
               {formatCellHours(weekTotal)}
             </span>
           </div>
@@ -289,7 +302,7 @@ function ViewOnlyChip({ approved }: { approved: boolean }) {
   return (
     <span className="bg-ink text-surface inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] whitespace-nowrap">
       <LockIcon size={12} />
-      {approved ? "View only, approved" : "View only, pending approval"}
+      {approved ? "View Only · Approved" : "View Only · Pending Approval"}
     </span>
   );
 }

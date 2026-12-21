@@ -38,7 +38,12 @@ export function WarningBadges({ warnings }: { warnings: Warning[] }) {
         <li key={warning.code}>
           <span
             title={warning.detail}
-            className={`${PILL} border-danger text-danger border px-2 py-px text-xs`}
+            // A long day is a neutral note, not a problem
+            className={`${PILL} ${
+              warning.code === "LONG_DAY"
+                ? "border-field-border text-body"
+                : "border-danger text-danger"
+            } border px-2 py-px text-xs`}
           >
             <InfoIcon size={12} />
             {warning.label}

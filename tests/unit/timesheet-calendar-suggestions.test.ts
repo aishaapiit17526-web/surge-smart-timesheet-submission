@@ -186,7 +186,8 @@ describe("overlapping meetings", () => {
       reservesWholeDay: true,
     });
     const items = week([allDay, meeting("2027-06-08", "10:00", "11:00")]);
-    expect(items[0].hours).toBe(8);
+    // A normal day is 7 hours (the break isn't counted)
+    expect(items[0].hours).toBe(7);
     expect(items[0].timeLabel).toBe("All day");
     expect(items[1].state).toBe("covered");
   });

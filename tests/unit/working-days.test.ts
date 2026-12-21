@@ -27,24 +27,24 @@ const target = (days: NonWorkingDay[], weekStart = MON) =>
   weeklyTargetHours(weekStart, nonWorkingDateSet(days));
 
 describe("weekly targets with non-working days", () => {
-  it("is 40 hours in a normal week and with an empty holiday table", () => {
-    expect(target([])).toBe(40);
-    expect(weeklyTargetHours(MON, new Set())).toBe(40);
+  it("is 35 hours in a normal week and with an empty holiday table", () => {
+    expect(target([])).toBe(35);
+    expect(weeklyTargetHours(MON, new Set())).toBe(35);
   });
 
-  it("takes 8 hours off per weekday non-working day", () => {
-    expect(target([day("2031-03-04")])).toBe(32);
-    expect(target([day("2031-03-04"), day("2031-03-06")])).toBe(24);
+  it("takes 7 hours off per weekday non-working day", () => {
+    expect(target([day("2031-03-04")])).toBe(28);
+    expect(target([day("2031-03-04"), day("2031-03-06")])).toBe(21);
   });
 
   it("counts public, Poya and company days alike", () => {
-    expect(target([day("2031-03-05", "PUBLIC")])).toBe(32);
-    expect(target([day("2031-03-05", "POYA")])).toBe(32);
-    expect(target([day("2031-03-05", "COMPANY")])).toBe(32);
+    expect(target([day("2031-03-05", "PUBLIC")])).toBe(28);
+    expect(target([day("2031-03-05", "POYA")])).toBe(28);
+    expect(target([day("2031-03-05", "COMPANY")])).toBe(28);
   });
 
   it("ignores weekend non-working days", () => {
-    expect(target([day("2031-03-08"), day("2031-03-09", "POYA")])).toBe(40);
+    expect(target([day("2031-03-08"), day("2031-03-09", "POYA")])).toBe(35);
   });
 
   it("counts a date once when several types fall on it", () => {
@@ -53,7 +53,7 @@ describe("weekly targets with non-working days", () => {
       day("2031-03-05", "POYA"),
       day("2031-03-05", "COMPANY"),
     ];
-    expect(target(same)).toBe(32);
+    expect(target(same)).toBe(28);
     expect(groupByDate(same)).toEqual([
       {
         date: "2031-03-05",
@@ -62,7 +62,7 @@ describe("weekly targets with non-working days", () => {
       },
     ]);
     // the same entry twice is also one date
-    expect(target([day("2031-03-05"), day("2031-03-05")])).toBe(32);
+    expect(target([day("2031-03-05"), day("2031-03-05")])).toBe(28);
   });
 
   it("never goes below zero", () => {
@@ -74,15 +74,15 @@ describe("weekly targets with non-working days", () => {
   });
 
   it("only counts days inside the week", () => {
-    expect(target([day("2031-03-02"), day("2031-03-10")])).toBe(40);
+    expect(target([day("2031-03-02"), day("2031-03-10")])).toBe(35);
   });
 
   it("works across month and year boundaries", () => {
     // Mon 2030-12-30 to Fri 2031-01-03
     const week = "2030-12-30";
-    expect(target([day("2030-12-31"), day("2031-01-01")], week)).toBe(24);
+    expect(target([day("2030-12-31"), day("2031-01-01")], week)).toBe(21);
     // Mon 2031-03-31 to Fri 2031-04-04
-    expect(target([day("2031-04-01", "POYA")], "2031-03-31")).toBe(32);
+    expect(target([day("2031-04-01", "POYA")], "2031-03-31")).toBe(28);
     expect(
       expectedWorkingDays(week, nonWorkingDateSet([day("2031-01-01")])),
     ).toEqual(["2030-12-30", "2030-12-31", "2031-01-02", "2031-01-03"]);
@@ -116,14 +116,14 @@ describe("expected working days", () => {
 
 describe("time logged on a non-working day", () => {
   it("still counts towards the week's hours and overtime uses the lower target", () => {
-    // Tuesday is a non-working day (target 32), but 4 hours were logged on it
-    const dayTotals = [8, 4, 8, 8, 8];
+    // Tuesday is a non-working day (target 28), but 4 hours were logged on it
+    const dayTotals = [7, 4, 7, 7, 7];
     const total = dayTotals.reduce((a, b) => a + b, 0);
-    expect(total).toBe(36);
+    expect(total).toBe(32);
     expect(weekOvertime(dayTotals, target([day("2031-03-04")]))).toBe(4);
     // a normal week with the same hours has no overtime
     expect(weekOvertime(dayTotals)).toBe(0);
-    expect(weekOvertime(dayTotals, 40)).toBe(0);
+    expect(weekOvertime(dayTotals, 35)).toBe(0);
   });
 });
 
@@ -170,9 +170,9 @@ describe.skipIf(!CALENDAR_DB_URL)("non-working days (database)", () => {
       ["2099-06-01", "PUBLIC"],
       ["2099-06-01", "POYA"],
     ]);
-    // Tue 2099-06-02 is a weekday too: the week of Mon 2099-06-01 loses 16 hours
+    // Tue 2099-06-02 is a weekday too: the week of Mon 2099-06-01 loses 14 hours
     const all = await load.loadNonWorkingDays("2099-06-01", "2099-06-07");
-    expect(weeklyTargetHours("2099-06-01", nonWorkingDateSet(all))).toBe(24);
+    expect(weeklyTargetHours("2099-06-01", nonWorkingDateSet(all))).toBe(21);
     expect(await load.loadNonWorkingDays("2099-07-01", "2099-07-31")).toEqual(
       [],
     );

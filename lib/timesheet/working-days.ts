@@ -85,7 +85,8 @@ export function expectedWorkingDays(
 }
 
 /**
- * The week's target: 40 hours, less 8 for each weekday non-working day
+ * The week's target: 35 hours (7 a day, the break not counted), less 7 for
+ * each weekday non-working day
  * (each date once), never below 0.
  */
 export function weeklyTargetHours(

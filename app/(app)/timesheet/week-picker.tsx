@@ -8,7 +8,7 @@ import { addDays, dateParts } from "@/lib/timesheet/week";
 const CHIP_STYLES: Record<WeekChip, string> = {
   Upcoming: "bg-chip text-sub",
   Draft: "bg-chip text-body",
-  "Pending approval": "bg-chip text-body",
+  "Pending Approval": "bg-chip text-body",
   Returned: "bg-danger-bg text-danger",
   Approved: "bg-status-active-bg text-status-active-text",
 };

@@ -5,14 +5,28 @@
  * browser, the server and the tests all use the same rules.
  */
 
+import { APPROVAL_RULES } from "./approval-rules";
+
 /** Hours go up and down in 15-minute steps */
 export const HOUR_STEP = 0.25;
 /** No day can hold more than this many hours in total, across all rows */
 export const MAX_DAY_HOURS = 12;
-/** A normal working day. Hours above it on a day are overtime. */
-export const STANDARD_DAY_HOURS = 8;
-/** A normal working week. Hours above it in a week are overtime. */
-export const STANDARD_WEEK_HOURS = 40;
+/**
+ * A normal working day: 7 hours of work, not counting the 1-hour break.
+ * A non-working day (holiday) takes this much off the week's target.
+ */
+export const STANDARD_DAY_HOURS = 7;
+/**
+ * A normal working week (5 x 7 hours). Overtime is only the hours above the
+ * week's target, never a single long day. It is also the least a week
+ * needs before it can be submitted.
+ */
+export const STANDARD_WEEK_HOURS = 35;
+/**
+ * A day with more than this many hours gets a neutral "Long day" note (not
+ * overtime). The same limit the approvals screens use.
+ */
+export const LONG_DAY_HOURS = APPROVAL_RULES.longDayHours;
 /** Longest note on part of the hours */
 export const MAX_NOTE_LENGTH = 500;
 /** Most notes one cell can have */
@@ -21,26 +35,35 @@ export const MAX_NOTES_PER_CELL = 12;
 /** Same values as InternalCategory in prisma/schema.prisma */
 export type InternalCategory = "MEETING" | "TRAINING" | "ADMIN" | "OTHER";
 
-/** The fixed Internal rows, in the order they are shown */
-export const INTERNAL_CATEGORIES: {
+/**
+ * Every category, with its row name and the short line under it. Admin is
+ * no longer offered (Other covers it), but weeks that already have Admin
+ * hours still show them.
+ */
+export const ALL_CATEGORIES: {
   value: InternalCategory;
   label: string;
   hint: string;
 }[] = [
-  { value: "MEETING", label: "Meeting", hint: "Stand-ups, planning, reviews" },
-  { value: "TRAINING", label: "Training", hint: "Courses, learning" },
-  { value: "ADMIN", label: "Admin", hint: "Email, HR, company tasks" },
-  { value: "OTHER", label: "Other", hint: "Anything else, say what in a note" },
+  { value: "MEETING", label: "Meeting", hint: "Stand-ups, planning and reviews" },
+  { value: "TRAINING", label: "Training", hint: "Courses and learning" },
+  { value: "ADMIN", label: "Admin", hint: "Email, HR and company tasks" },
+  { value: "OTHER", label: "Other", hint: "Add a note describing the work" },
 ];
 
+/** The rows offered for new time, in the order they are shown */
+export const INTERNAL_CATEGORIES = ALL_CATEGORIES.filter(
+  (category) => category.value !== "ADMIN",
+);
+
+/** Any category, Admin included, so old Admin hours can still be changed */
 export function isInternalCategory(value: unknown): value is InternalCategory {
-  return INTERNAL_CATEGORIES.some((category) => category.value === value);
+  return ALL_CATEGORIES.some((category) => category.value === value);
 }
 
 export function categoryLabel(category: InternalCategory): string {
   return (
-    INTERNAL_CATEGORIES.find((item) => item.value === category)?.label ??
-    category
+    ALL_CATEGORIES.find((item) => item.value === category)?.label ?? category
   );
 }
 
@@ -77,24 +100,27 @@ export function formatCellHours(hours: number): string {
   return String(roundHours(hours));
 }
 
-/** Hours above a normal day, or 0 */
-export function dayOvertime(hours: number): number {
-  return roundHours(Math.max(0, hours - STANDARD_DAY_HOURS));
+/** More than LONG_DAY_HOURS on one day: a neutral note, not overtime */
+export function isLongDay(hours: number): boolean {
+  return hours > LONG_DAY_HOURS + 1e-9;
 }
 
 /**
- * Overtime for the week: the hours above the week's target (40, or less in a
- * week with non-working days), or, if more, the hours above a normal day
- * added up over the days. So a 10-hour Monday is 2 hours of overtime even in
- * a short week.
+ * Overtime for the week: only the hours above the week's target (35, or
+ * less in a week with non-working days). One long day in a short week is
+ * not overtime.
  */
 export function weekOvertime(
   dayTotals: number[],
   targetHours: number = STANDARD_WEEK_HOURS,
 ): number {
   const total = dayTotals.reduce((sum, hours) => sum + hours, 0);
-  const daily = dayTotals.reduce((sum, hours) => sum + dayOvertime(hours), 0);
-  return roundHours(Math.max(total - targetHours, daily, 0));
+  return roundHours(Math.max(total - targetHours, 0));
+}
+
+/** Hours still needed before the week can be submitted, or 0 */
+export function hoursShortOfTarget(total: number, targetHours: number): number {
+  return roundHours(Math.max(targetHours - total, 0));
 }
 
 /** The most this cell can hold without its day going over the limit */
@@ -227,7 +253,7 @@ export type GridMode = "edit" | "corrections" | "readonly" | "upcoming";
 export type WeekChip =
   | "Upcoming"
   | "Draft"
-  | "Pending approval"
+  | "Pending Approval"
   | "Returned"
   | "Approved";
 

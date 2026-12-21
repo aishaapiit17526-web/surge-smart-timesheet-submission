@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
+import { TextSizePicker } from "./text-size-picker";
 import { ThemePicker } from "./theme-picker";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -13,7 +14,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Appearance and the tools connected to your timesheet."
+        description="Appearance, accessibility and the tools connected to your timesheet."
       />
 
       <section aria-labelledby="appearance-heading" className={SECTION_CLASS}>
@@ -26,6 +27,19 @@ export default function SettingsPage() {
           </p>
         </div>
         <ThemePicker />
+      </section>
+
+      <section aria-labelledby="accessibility-heading" className={SECTION_CLASS}>
+        <div className="flex flex-col gap-1">
+          <h2 id="accessibility-heading" className={HEADING_CLASS}>
+            Accessibility
+          </h2>
+          <p className="text-sub m-0 text-sm">
+            Text size: makes everything in the app bigger. It is kept in this
+            browser.
+          </p>
+        </div>
+        <TextSizePicker />
       </section>
 
       <section aria-labelledby="connections-heading" className={SECTION_CLASS}>

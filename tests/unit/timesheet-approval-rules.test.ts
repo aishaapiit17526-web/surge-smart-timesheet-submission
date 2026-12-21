@@ -327,6 +327,12 @@ describe("recall", () => {
     ...overrides,
   });
 
+  it("is allowed only within 24 hours of submitting", () => {
+    const submittedAt = new Date("2026-12-14T06:00:00Z");
+    expect(canRecall(week({ submittedAt, now: new Date("2026-12-15T05:59:00Z") }))).toBe(true);
+    expect(canRecall(week({ submittedAt, now: new Date("2026-12-15T06:01:00Z") }))).toBe(false);
+  });
+
   it("is allowed while no reviewer has acted", () => {
     expect(canRecall(week())).toBe(true);
     // Submitted before submissions were written to the history
@@ -384,9 +390,10 @@ describe("warnings", () => {
     expect(isOverdue(null, new Date())).toBe(false);
   });
 
-  it("bulk approval skips weeks with warnings that need a look, but not an overdue review", () => {
+  it("bulk approval skips weeks with warnings that need a look, but not an overdue review or a long day", () => {
     expect(blocksBulkApproval(["OVERDUE"])).toBe(false);
-    for (const code of ["LONG_DAY", "RESUBMITTED", "ROUTING_ISSUE", "EXCEPTION"] as const) {
+    expect(blocksBulkApproval(["LONG_DAY"])).toBe(false);
+    for (const code of ["RESUBMITTED", "ROUTING_ISSUE", "EXCEPTION"] as const) {
       expect(blocksBulkApproval([code])).toBe(true);
     }
   });
