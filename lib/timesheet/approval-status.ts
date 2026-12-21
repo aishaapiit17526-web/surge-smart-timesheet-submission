@@ -22,7 +22,7 @@ export interface StepState {
   issue: string | null;
 }
 
-/** Steps that still count (not SUPERSEDED by a correction) */
+/** Steps that still count (not SUPERSEDED by a correction or a recall) */
 export function activeSteps<T extends StepState>(steps: T[]): T[] {
   return steps.filter((step) => step.status !== "SUPERSEDED");
 }
@@ -73,6 +73,46 @@ export function hasRoutingIssue(step: StepState): boolean {
   return step.issue !== null && step.status !== "APPROVED";
 }
 
+/**
+ * Can the employee take a submitted week back? Only until a reviewer acts:
+ * one approval or change request ends it, even when it was superseded later.
+ * A week a reviewer sent back before can't be recalled either. The version
+ * isn't part of the rule: a week that was recalled and submitted again can
+ * be recalled again. Checking whose week it is stays with the caller.
+ */
+export function canRecall(week: {
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  /** Every review step, SUPERSEDED ones too */
+  steps: { status: ReviewStatus; decidedAt: Date | null }[];
+  /** A reviewer sent entries back at some point, resolved or not */
+  hasReturns: boolean;
+  /** The status the week was last submitted from, or null when not known */
+  submittedFrom: string | null;
+}): boolean {
+  return (
+    week.status === "SUBMITTED" &&
+    !week.hasReturns &&
+    week.submittedFrom !== "REJECTED" &&
+    week.steps.every(
+      (step) =>
+        step.decidedAt === null &&
+        step.status !== "APPROVED" &&
+        step.status !== "CHANGES_REQUESTED",
+    )
+  );
+}
+
+/**
+ * Submitted again after a reviewer asked for changes. A week the employee
+ * recalled and submitted again also has a higher version, but isn't one.
+ */
+export function isResubmitted(week: {
+  submissionVersion: number;
+  hasReturns: boolean;
+}): boolean {
+  return week.submissionVersion > 1 && week.hasReturns;
+}
+
 export type WorkflowStatus =
   | "DRAFT"
   | "NOT_ROUTED"
@@ -90,6 +130,8 @@ export type WorkflowStatus =
 export function deriveWorkflowStatus(week: {
   status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
   submissionVersion: number;
+  /** A reviewer sent entries back at some point, resolved or not */
+  hasReturns: boolean;
   steps: StepState[];
 }): WorkflowStatus {
   if (week.status === "DRAFT") return "DRAFT";
@@ -115,7 +157,7 @@ export function deriveWorkflowStatus(week: {
   ) {
     return "PENDING_EXCEPTION_REVIEW";
   }
-  if (week.submissionVersion > 1) return "RESUBMITTED";
+  if (isResubmitted(week)) return "RESUBMITTED";
   if (firstLevel.some((step) => step.status === "APPROVED")) {
     return "PARTIALLY_APPROVED";
   }

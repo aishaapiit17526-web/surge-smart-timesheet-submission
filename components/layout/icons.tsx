@@ -221,7 +221,20 @@ export function TickIcon({
   );
 }
 
-/** Padlock: the project manager's role, which can't be changed */
+/** An arrow turning back: something was undone, e.g. a recalled week */
+export function UndoIcon({
+  size = 14,
+  strokeWidth = 1.8,
+}: SizedIconProps & { strokeWidth?: number }) {
+  return (
+    <Svg size={size} strokeWidth={strokeWidth}>
+      {/* The same length as the tick, so both can be drawn the same way */}
+      <path pathLength={20} d="M9 5L4.5 9.5 9 14M4.5 9.5H14a5 5 0 010 10h-3" />
+    </Svg>
+  );
+}
+
+/** Padlock: a role that can't be changed, or a week that is read only */
 export function LockIcon({ size = 14 }: SizedIconProps) {
   return (
     <Svg size={size}>

@@ -1,6 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import {
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { TickIcon } from "@/components/layout/icons";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
 import {
   STANDARD_WEEK_HOURS,
@@ -17,9 +25,11 @@ import {
   weekDates,
   weekRangeLabel,
 } from "@/lib/timesheet/week";
-import { resubmitTimesheet, submitTimesheet } from "./actions";
+import { recallWeek, resubmitTimesheet, submitTimesheet } from "./actions";
 import { HoursGrid } from "./hours-grid";
+import { SubmitQuestion } from "./submit-question";
 import { WeekPicker } from "./week-picker";
+import { WeekToast, type WeekToastContent } from "./week-toast";
 
 /**
  * My timesheet: one week at a time as a grid of tasks and days. The date
@@ -51,7 +61,19 @@ export function TimesheetScreen({
   // Task rows added with "+ Add a task", per week, until hours are saved
   const [addedTasks, setAddedTasks] = useState<Record<string, TaskOption[]>>({});
   const [message, setMessage] = useState("");
+  // "Are you sure you want to submit this timesheet?"
+  const [asking, setAsking] = useState(false);
+  // The pop-up straight after submitting or recalling
+  const [toast, setToast] = useState<WeekToastContent | null>(null);
   const [submitting, startSubmitting] = useTransition();
+  const [recalling, startRecalling] = useTransition();
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const recallButton = useRef<HTMLButtonElement>(null);
+  const toastClose = useRef<HTMLButtonElement>(null);
+  // The week whose button was used, until focus has moved on from it
+  const moveFocusFor = useRef<string | null>(null);
 
   const week = weeks.find((item) => item.weekStart === selected) ?? weeks[0];
   const groups = withAddedTasks(week, addedTasks[week.weekStart] ?? []);
@@ -76,24 +98,84 @@ export function TimesheetScreen({
   });
 
   const canSubmit = week.mode === "edit" || week.mode === "corrections";
+  const weekToast = toast?.weekStart === week.weekStart ? toast : null;
+
+  // Submitting and recalling swap the buttons in the header, so once the new
+  // ones are there, focus goes to the one that is left
+  useEffect(() => {
+    if (submitting || recalling || !moveFocusFor.current) return;
+    const sameWeek = moveFocusFor.current === week.weekStart;
+    moveFocusFor.current = null;
+    if (!sameWeek) return;
+    const target =
+      recallButton.current ??
+      submitButton.current ??
+      toastClose.current ??
+      heading.current;
+    target?.focus({ preventScroll: true });
+  }, [submitting, recalling, week.weekStart]);
+
+  // Leaving the page only hides it, so its state would still be there when
+  // the person comes back: the pop-up and the question shouldn't be
+  useLayoutEffect(
+    () => () => {
+      setToast(null);
+      setAsking(false);
+    },
+    [],
+  );
 
   function selectWeek(weekStart: string) {
     setSelected(weekStart);
     setMessage("");
+    setToast(null);
+  }
+
+  function closeQuestion() {
+    setAsking(false);
+    submitButton.current?.focus({ preventScroll: true });
   }
 
   function submit() {
+    setAsking(false);
+    setMessage("");
+    setToast(null);
+    moveFocusFor.current = week.weekStart;
     startSubmitting(async () => {
       const result =
         week.mode === "corrections" && week.timesheetId
           ? await resubmitTimesheet(week.timesheetId, week.submissionVersion, "")
           : await submitTimesheet(week.weekStart);
-      setMessage(
-        result.ok
-          ? "Submitted for approval. This week is now read only."
-          : result.error,
-      );
+      // In a transition, so it shows together with the reloaded week
+      startTransition(() => {
+        if (result.ok) setToast({ kind: "submitted", weekStart: week.weekStart });
+        else setMessage(result.error);
+      });
     });
+  }
+
+  function recall() {
+    const { timesheetId } = week;
+    if (!timesheetId || recalling) return;
+    setMessage("");
+    setToast(null);
+    // From the pop-up, which is closing
+    recallButton.current?.focus({ preventScroll: true });
+    moveFocusFor.current = week.weekStart;
+    startRecalling(async () => {
+      const result = await recallWeek(timesheetId, week.submissionVersion);
+      startTransition(() => {
+        if (result.ok) setToast({ kind: "recalled", weekStart: week.weekStart });
+        else setMessage(result.error);
+      });
+    });
+  }
+
+  function closeToast() {
+    setToast(null);
+    const target =
+      recallButton.current ?? submitButton.current ?? heading.current;
+    target?.focus({ preventScroll: true });
   }
 
   return (
@@ -101,7 +183,11 @@ export function TimesheetScreen({
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sub m-0 text-xs">Weekly timesheet</p>
-          <h1 className="font-heading text-ink desktop:text-[36px] m-0 mt-2 text-[30px] leading-[1.15] font-semibold tracking-[-0.02em]">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="font-heading text-ink desktop:text-[36px] m-0 mt-2 text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] outline-none"
+          >
             My timesheet,{" "}
             <span className="font-light">{weekRangeLabel(week.weekStart)}.</span>
           </h1>
@@ -109,12 +195,46 @@ export function TimesheetScreen({
         <div className="flex flex-wrap items-center gap-3">
           {canSubmit && (
             <button
+              ref={submitButton}
               type="button"
-              onClick={submit}
-              disabled={submitting || total === 0}
-              className="focus-ring bg-brand-strong shadow-button-red min-h-12 rounded-full px-[22px] text-sm font-semibold text-white disabled:opacity-60"
+              onClick={() => {
+                if (!submitting) setAsking(true);
+              }}
+              disabled={total === 0}
+              // Not `disabled` while submitting: that would lose the focus
+              aria-disabled={submitting || undefined}
+              className="focus-ring bg-brand-strong shadow-button-red inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-[22px] text-sm font-semibold text-white disabled:opacity-60 aria-disabled:opacity-60"
             >
+              {submitting && <Spinner />}
               {submitting ? "Submitting…" : "Submit timesheet"}
+            </button>
+          )}
+          {week.mode === "readonly" && (
+            <span className="text-ink dark:bg-surface inline-flex min-h-12 items-center gap-2 rounded-full bg-white px-[18px] text-sm font-semibold shadow-[inset_0_0_0_1px_#cfcdd2] dark:shadow-[inset_0_0_0_1px_var(--field-border)]">
+              {recalling ? (
+                <>
+                  <Spinner />
+                  Recalling…
+                </>
+              ) : (
+                <>
+                  <span className="dark:text-status-active-text text-[#17703d]">
+                    <TickIcon size={16} strokeWidth={2.6} />
+                  </span>
+                  {week.chip === "Approved" ? "Approved" : "Submitted"}
+                </>
+              )}
+            </span>
+          )}
+          {week.canRecall && (
+            <button
+              ref={recallButton}
+              type="button"
+              onClick={recall}
+              aria-disabled={recalling || undefined}
+              className="focus-ring text-ink dark:border-field-border min-h-12 rounded-full border border-[#bdbbc0] px-[18px] text-sm font-semibold aria-disabled:opacity-60"
+            >
+              Recall
             </button>
           )}
           <WeekPicker
@@ -216,7 +336,30 @@ export function TimesheetScreen({
           <span>{note.reason}</span>
         </p>
       ))}
+
+      <SubmitQuestion
+        open={asking}
+        onClose={closeQuestion}
+        onConfirm={submit}
+      />
+      <WeekToast
+        toast={weekToast}
+        canRecall={week.canRecall}
+        onRecall={recall}
+        onClose={closeToast}
+        closeButton={toastClose}
+      />
     </>
+  );
+}
+
+/** A turning ring; it stands still for people who asked for less motion */
+function Spinner() {
+  return (
+    <span
+      aria-hidden="true"
+      className="size-4 flex-none rounded-full border-2 border-current/25 border-t-current motion-safe:animate-spin"
+    />
   );
 }
 

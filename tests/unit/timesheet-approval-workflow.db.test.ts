@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
+import { weekRangeLabel } from "@/lib/timesheet/week";
 
 const URL = process.env.APPROVAL_TEST_DATABASE_URL;
 
@@ -244,6 +245,123 @@ describe.skipIf(!URL)("approval workflow (database)", () => {
     expect(actions).toEqual(
       expect.arrayContaining(["Submitted the week", "Approved", "Requested changes", "Corrected an entry", "Resubmitted corrections"]),
     );
+  });
+
+  it("recall: only the owner, only the version they saw, and the entries stay as they were", async () => {
+    const w = await week_("dev", [["A", 0, "09:00", "12:00"], ["B", 0, "13:30", "17:00"]]);
+    await wf.submitForApproval(db, ids.dev, w.weekStart);
+    const entries = () => db.timesheetEntry.findMany({ where: { timesheetId: w.id }, orderBy: { id: "asc" } });
+    const before = await entries();
+
+    expect(await wf.recallTimesheet(db, ids.other, w.id, 1)).toMatchObject({ ok: false, error: expect.stringMatching(/no longer exists/) });
+    expect(await wf.recallTimesheet(db, ids.dev, w.id, 0)).toMatchObject({ ok: false, error: expect.stringMatching(/changed since/) });
+    expect((await db.timesheet.findUniqueOrThrow({ where: { id: w.id } })).status).toBe("SUBMITTED");
+    expect((await q.loadWeekApprovals(ids.dev, [w.id])).get(w.id)?.canRecall).toBe(true);
+
+    expect(await wf.recallTimesheet(db, ids.dev, w.id, 1)).toEqual({ ok: true });
+    expect(await db.timesheet.findUniqueOrThrow({ where: { id: w.id } })).toMatchObject({
+      status: "DRAFT", submittedAt: null, submissionVersion: 1,
+    });
+    expect((await steps(w.id)).rows.every((s) => s.status === "SUPERSEDED" && s.version === 2)).toBe(true);
+    expect(await entries()).toEqual(before);
+    const log = await db.auditLog.findFirstOrThrow({ where: { entityId: w.id, action: "TIMESHEET_RECALLED" } });
+    expect(log).toMatchObject({
+      actorId: ids.dev,
+      details: { actorRole: "Employee", fromStatus: "SUBMITTED", toStatus: "DRAFT", version: 1 },
+    });
+
+    // A second click, or another tab: it is a draft already, and no reviewer did that
+    expect(await wf.recallTimesheet(db, ids.dev, w.id, 1)).toMatchObject({ ok: false, error: expect.stringMatching(/changed since/) });
+  });
+
+  it("recall: the week leaves the inbox, and a reviewer's open page can't approve it", async () => {
+    const w = await week_("dev", [["A", 0, "09:00", "12:00"], ["B", 0, "13:30", "17:00"]]);
+    const filters = { tab: "mine", q: "", project: "", week: w.weekStart, status: "", sort: "oldest", page: 1 } as const;
+    const inbox = async () => (await q.listInbox(actor("pmA"), filters)).rows.map((row) => row.timesheetId);
+    await wf.submitForApproval(db, ids.dev, w.weekStart);
+    const open = await target(w.id, (await steps(w.id)).A.id);
+    const { pending } = await q.approvalNavInfo(actor("pmA"));
+    expect(await inbox()).toEqual([w.id]);
+
+    await wf.recallTimesheet(db, ids.dev, w.id, 1);
+    expect(await inbox()).toEqual([]);
+    expect((await q.approvalNavInfo(actor("pmA"))).pending).toBe(pending - 1);
+    expect(await q.getReviewDetail(actor("pmA"), w.id)).toBeNull();
+    expect((await wf.approveSteps(db, actor("pmA"), open, "")).ok).toBe(false);
+
+    // Only the reviewers who had it pending hear about it, not the final reviewer
+    const body = `dev ${tag} recalled ${weekRangeLabel(w.weekStart)}. You don't need to review it.`;
+    const notes = await db.calendarNotification.findMany({ where: { type: "TIMESHEET_RECALLED", body } });
+    expect(notes.map((n) => n.recipientId).sort()).toEqual([ids.pmA, ids.pmB].sort());
+    expect(notes[0]).toMatchObject({ title: `Timesheet recalled: dev ${tag}`, linkPath: "/approvals" });
+
+    // Nor after the week was submitted again
+    await wf.submitForApproval(db, ids.dev, w.weekStart);
+    expect((await wf.approveSteps(db, actor("pmA"), open, "")).ok).toBe(false);
+  });
+
+  it("recall, then submit again: every step reopens, the reviewers hear again, and it can be recalled again", async () => {
+    const w = await week_("dev", [["A", 0, "09:00", "12:00"], ["B", 0, "13:30", "17:00"]]);
+    const first = new Date("2025-06-02T06:00:00Z");
+    const second = new Date("2025-06-05T06:00:00Z");
+    await wf.submitForApproval(db, ids.dev, w.weekStart, first);
+    await wf.recallTimesheet(db, ids.dev, w.id, 1);
+
+    const assigned = () =>
+      db.calendarNotification.count({
+        where: { type: "TIMESHEET_REVIEW_ASSIGNED", linkPath: `/approvals/${w.id}`, recipientId: { in: [ids.pmA, ids.pmB] } },
+      });
+    expect(await assigned()).toBe(2);
+    expect((await wf.submitForApproval(db, ids.dev, w.weekStart, second)).ok).toBe(true);
+    expect(await assigned()).toBe(4);
+    const s = await steps(w.id);
+    expect([s.A.status, s.B.status, s.final.status]).toEqual(["PENDING", "PENDING", "WAITING"]);
+    // The overdue clock starts again
+    expect(s.A.activatedAt).toEqual(second);
+
+    // Nobody asked for changes, so it isn't "Resubmitted" and can still be approved in bulk
+    expect((await q.getReviewDetail(actor("pmA"), w.id))?.status).toBe("PENDING_PROJECT_REVIEW");
+    expect(await q.bulkIneligibility(actor("pmA"), await target(w.id, s.A.id))).toBeNull();
+    expect(await wf.recallTimesheet(db, ids.dev, w.id, 2)).toEqual({ ok: true });
+  });
+
+  it("recall is refused once a reviewer has acted, also after the corrections are resubmitted", async () => {
+    const refused = { ok: false, error: "A reviewer has already acted on this timesheet, so it can't be recalled." };
+    const w = await week_("dev", [["A", 0, "09:00", "12:00"], ["B", 0, "13:30", "17:00"]]);
+    await wf.submitForApproval(db, ids.dev, w.weekStart);
+    let s = await steps(w.id);
+    await wf.approveSteps(db, actor("pmA"), await target(w.id, s.A.id), "");
+    expect(await wf.recallTimesheet(db, ids.dev, w.id, 1)).toEqual(refused);
+
+    const sent = await week_("dev", [["A", 0, "09:00", "12:00"]]);
+    await wf.submitForApproval(db, ids.dev, sent.weekStart);
+    s = await steps(sent.id);
+    await wf.requestChanges(db, actor("pmA"), await target(sent.id, s.A.id), "Please fix the end time", [sent.entries[0]]);
+    expect(await wf.recallTimesheet(db, ids.dev, sent.id, 1)).toEqual(refused);
+    expect((await wf.resubmitCorrections(db, ids.dev, sent.id, 1, "")).ok).toBe(true);
+    expect(await wf.recallTimesheet(db, ids.dev, sent.id, 2)).toEqual(refused);
+    expect((await q.loadWeekApprovals(ids.dev, [sent.id])).get(sent.id)).toMatchObject({ canRecall: false, status: "RESUBMITTED" });
+
+    // Approved and locked
+    s = await steps(sent.id);
+    await wf.approveSteps(db, actor("pmA"), await target(sent.id, s.A.id), "");
+    expect(await wf.recallTimesheet(db, ids.dev, sent.id, 2)).toEqual(refused);
+  });
+
+  it("a recall and an approval at the same moment never both succeed", async () => {
+    for (let round = 0; round < 5; round++) {
+      const w = await week_("dev", [["A", 0, "09:00", "12:00"]]);
+      await wf.submitForApproval(db, ids.dev, w.weekStart);
+      const t = await target(w.id, (await steps(w.id)).A.id);
+      const recall = () => wf.recallTimesheet(db, ids.dev, w.id, 1);
+      const approve = () => wf.approveSteps(db, actor("pmA"), t, "");
+      // Each gets to go first in some rounds
+      const results = await Promise.all(round % 2 ? [recall(), approve()] : [approve(), recall()]);
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      const { status } = await db.timesheet.findUniqueOrThrow({ where: { id: w.id } });
+      const recalled = results[round % 2 ? 0 : 1].ok;
+      expect(status).toBe(recalled ? "DRAFT" : "APPROVED");
+    }
   });
 
   it("rule 8: a PM's own project goes to the Department Head, who decides it with the final review at once", async () => {

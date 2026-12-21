@@ -16,11 +16,13 @@ import {
 import {
   activeSteps,
   blocksBulkApproval,
+  canRecall,
   dailyRecordedHours,
   deriveWorkflowStatus,
   finalPrerequisites,
   hasRoutingIssue,
   isOverdue,
+  isResubmitted,
   longDays,
   stepTone,
   workingDaysBetween,
@@ -39,7 +41,7 @@ import {
   weekDates,
   weekRangeLabel,
 } from "@/lib/timesheet/week";
-import { entryHours } from "./workflow";
+import { entryHours, lastSubmittedFrom } from "./workflow";
 
 export interface Viewer {
   id: string;
@@ -158,6 +160,7 @@ function perspective(viewer: Viewer, reviews: ReviewRow[]) {
 
 const ACTION_LABELS: Record<string, string> = {
   TIMESHEET_SUBMITTED: "Submitted the week",
+  TIMESHEET_RECALLED: "Recalled the week",
   TIMESHEET_RESUBMITTED: "Resubmitted corrections",
   TIMESHEET_REVIEW_APPROVED: "Approved",
   TIMESHEET_CHANGES_REQUESTED: "Requested changes",
@@ -352,6 +355,7 @@ export async function listInbox(
       entries: {
         select: { id: true, date: true, projectId: true, hours: true, startTime: true, endTime: true },
       },
+      _count: { select: { entryReturns: true } },
     },
   });
 
@@ -383,9 +387,11 @@ export async function listInbox(
           ...(view.mine.some((step) => step.kind === "INTERNAL") ? ["Internal work"] : []),
         ].join(", ");
 
+    const hasReturns = timesheet._count.entryReturns > 0;
     const status = deriveWorkflowStatus({
       status: timesheet.status,
       submissionVersion: timesheet.submissionVersion,
+      hasReturns,
       steps: view.steps,
     });
 
@@ -409,7 +415,7 @@ export async function listInbox(
           detail: `Waiting ${days} working days (more than ${APPROVAL_RULES.overdueAfterWorkingDays})`,
         });
       }
-      if (timesheet.submissionVersion > 1) {
+      if (isResubmitted({ submissionVersion: timesheet.submissionVersion, hasReturns })) {
         warnings.push({
           code: "RESUBMITTED",
           label: WARNING_LABELS.RESUBMITTED,
@@ -587,6 +593,8 @@ export interface ReviewDetail {
   weekStart: string;
   weekLabel: string;
   submissionVersion: number;
+  /** Submitted again after a reviewer asked for changes */
+  resubmitted: boolean;
   submittedAt: string | null;
   employee: { name: string; employeeNo: string; jobTitle: string; department: string };
   status: WorkflowStatus;
@@ -711,9 +719,12 @@ export async function getReviewDetail(
       });
   }
 
+  const hasReturns = timesheet.entryReturns.length > 0;
+  const resubmitted = isResubmitted({ submissionVersion: timesheet.submissionVersion, hasReturns });
   const status = deriveWorkflowStatus({
     status: timesheet.status,
     submissionVersion: timesheet.submissionVersion,
+    hasReturns,
     steps: view.steps,
   });
   const actionable: MyStep[] =
@@ -763,7 +774,7 @@ export async function getReviewDetail(
       detail: `${long.map((d) => d.label).join(", ")}: over ${APPROVAL_RULES.longDayHours} h recorded in total. A warning only.`,
     });
   }
-  if (timesheet.submissionVersion > 1 && timesheet.status === "SUBMITTED") {
+  if (resubmitted && timesheet.status === "SUBMITTED") {
     warnings.push({
       code: "RESUBMITTED",
       label: WARNING_LABELS.RESUBMITTED,
@@ -785,6 +796,7 @@ export async function getReviewDetail(
     weekStart: dateString(timesheet.weekStart),
     weekLabel: weekRangeLabel(dateString(timesheet.weekStart)),
     submissionVersion: timesheet.submissionVersion,
+    resubmitted,
     submittedAt: iso(timesheet.submittedAt),
     employee: {
       name: timesheet.employee.fullName,
@@ -869,6 +881,8 @@ export interface WeekApproval {
   steps: StepView[];
   returns: ReturnView[];
   canResubmit: boolean;
+  /** No reviewer has acted, so the employee can still take the week back */
+  canRecall: boolean;
   canReroute: boolean;
   history: HistoryEvent[];
 }
@@ -889,13 +903,17 @@ export async function loadWeekApprovals(
         include: { requestedBy: { select: { fullName: true } } },
         orderBy: { requestedAt: "asc" },
       },
+      // Resolved ones too, unlike entryReturns above
+      _count: { select: { entryReturns: true } },
     },
   });
   for (const timesheet of timesheets) {
     const steps = activeSteps(timesheet.reviews);
+    const hasReturns = timesheet._count.entryReturns > 0;
     const status = deriveWorkflowStatus({
       status: timesheet.status,
       submissionVersion: timesheet.submissionVersion,
+      hasReturns,
       steps,
     });
     const pending = steps.filter((step) => step.status === "PENDING" && !step.issue);
@@ -946,6 +964,12 @@ export async function loadWeekApprovals(
       steps: steps.map((step) => stepView(step, now)),
       returns,
       canResubmit: status === "CHANGES_REQUESTED",
+      canRecall: canRecall({
+        status: timesheet.status,
+        steps: timesheet.reviews,
+        hasReturns,
+        submittedFrom: await lastSubmittedFrom(prisma, timesheet.id),
+      }),
       canReroute: status === "ROUTING_ISSUE" || status === "NOT_ROUTED",
       history: await loadHistory(timesheet.id, () => true, true),
     });
@@ -967,6 +991,7 @@ export async function bulkIneligibility(
     include: {
       reviews: { include: REVIEW_INCLUDE },
       entries: { select: { date: true, projectId: true, hours: true, startTime: true, endTime: true } },
+      _count: { select: { entryReturns: true } },
     },
   });
   if (!timesheet || timesheet.employeeId === viewer.id) return "Not found";
@@ -982,7 +1007,14 @@ export async function bulkIneligibility(
   const codes: WarningCode[] = [];
   const entries = timesheet.entries.map((e) => ({ date: dateString(e.date), hours: entryHours(e) }));
   if (longDays(dailyRecordedHours(entries)).length > 0) codes.push("LONG_DAY");
-  if (timesheet.submissionVersion > 1) codes.push("RESUBMITTED");
+  if (
+    isResubmitted({
+      submissionVersion: timesheet.submissionVersion,
+      hasReturns: timesheet._count.entryReturns > 0,
+    })
+  ) {
+    codes.push("RESUBMITTED");
+  }
   if (view.steps.some(hasRoutingIssue)) codes.push("ROUTING_ISSUE");
   if (view.steps.some((s) => s.kind === "EXCEPTION" && s.status !== "APPROVED")) codes.push("EXCEPTION");
   return blocksBulkApproval(codes) ? "Has warnings: open it to review" : null;
