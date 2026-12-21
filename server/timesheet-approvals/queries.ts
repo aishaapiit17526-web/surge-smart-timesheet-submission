@@ -558,6 +558,10 @@ export interface EntryView {
   projectId: string | null;
   projectName: string;
   edited: boolean;
+  /** The entry's notes, when some of its time was added from the calendar */
+  calendarNotes: { text: string; hours: number; fromCalendar: boolean }[] | null;
+  /** Hours added from the person's calendar */
+  calendarHours: number;
   returned: { reason: string; by: string; at: string } | null;
   previous: { date: string; start: string | null; end: string | null; title: string; description: string; projectName: string } | null;
 }
@@ -635,7 +639,10 @@ export async function getReviewDetail(
       },
       reviews: { include: REVIEW_INCLUDE, orderBy: { createdAt: "asc" } },
       entries: {
-        include: { project: { select: { name: true } } },
+        include: {
+          project: { select: { name: true } },
+          notes: { select: { text: true, hours: true, commitmentId: true }, orderBy: { position: "asc" } },
+        },
         orderBy: [{ date: "asc" }, { startTime: "asc" }],
       },
       entryReturns: {
@@ -673,6 +680,7 @@ export async function getReviewDetail(
     const open = returns.find((r) => !r.resolvedAt);
     const corrected = returns.find((r) => r.correctedAt);
     const prev = corrected?.previous as Record<string, unknown> | undefined;
+    const fromCalendar = entry.notes.filter((note) => note.commitmentId);
     return {
       id: entry.id,
       date: dateString(entry.date),
@@ -685,6 +693,15 @@ export async function getReviewDetail(
       projectId: entry.projectId,
       projectName: entry.project?.name ?? "Internal work",
       edited: entry.editedByUser,
+      calendarNotes:
+        fromCalendar.length > 0
+          ? entry.notes.map((note) => ({
+              text: note.text,
+              hours: round(Number(note.hours)),
+              fromCalendar: !!note.commitmentId,
+            }))
+          : null,
+      calendarHours: round(fromCalendar.reduce((sum, note) => sum + Number(note.hours), 0)),
       returned: open
         ? { reason: open.reason, by: open.requestedBy.fullName, at: open.requestedAt.toISOString() }
         : null,

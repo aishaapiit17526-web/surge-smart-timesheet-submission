@@ -196,6 +196,43 @@ describe.skipIf(!URL)("approval workflow (database)", () => {
     expect(await q.getReviewDetail(actor("dev"), w.id)).toBeNull();
   });
 
+  it("a reviewer sees which notes of an entry came from the calendar", async () => {
+    const w = await week_("dev", [["A", 1, "09:00", "11:00"], ["A", 2, "09:00", "10:00"]]);
+    const commitment = await db.commitment.create({
+      data: {
+        title: `Alpha planning ${tag}`,
+        category: "PROJECT",
+        projectId: ids.projectA,
+        startsAt: new Date("2025-01-01T04:00:00Z"),
+        endsAt: new Date("2025-01-01T05:00:00Z"),
+        localDate: new Date("2025-01-01T00:00:00Z"),
+        createdById: ids.pmA,
+      },
+    });
+    try {
+      await db.timesheetEntryNote.createMany({
+        data: [
+          { entryId: w.entries[0], hours: 1, text: "Course page layout", position: 0 },
+          { entryId: w.entries[0], hours: 1, text: "Alpha planning · 09:30–10:30", position: 1, commitmentId: commitment.id, scheduleVersion: 1 },
+          { entryId: w.entries[1], hours: 1, text: "Bug fixes", position: 0 },
+        ],
+      });
+      await wf.submitForApproval(db, ids.dev, w.weekStart);
+      const detail = await q.getReviewDetail(actor("pmA"), w.id);
+      const [first, second] = detail!.entries;
+      expect(first.calendarHours).toBe(1);
+      expect(first.calendarNotes).toEqual([
+        { text: "Course page layout", hours: 1, fromCalendar: false },
+        { text: "Alpha planning · 09:30–10:30", hours: 1, fromCalendar: true },
+      ]);
+      // No calendar time: shown as before, from its description
+      expect(second.calendarHours).toBe(0);
+      expect(second.calendarNotes).toBeNull();
+    } finally {
+      await db.commitment.delete({ where: { id: commitment.id } });
+    }
+  });
+
   it("request changes on one entry: only it unlocks; unaffected approvals survive the resubmission", async () => {
     const w = await week_("dev", [["A", 2, "09:00", "12:00"], ["B", 2, "13:30", "17:00"], ["A", 3, "09:00", "12:00"]]);
     await wf.submitForApproval(db, ids.dev, w.weekStart);

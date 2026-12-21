@@ -8,6 +8,7 @@ import {
   formatHoursShort,
   formatMoment,
 } from "@/components/approvals/approval-ui";
+import { CalendarIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { BUTTON_STYLES } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -243,12 +244,47 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
                         <td className={`${CELL} tabular-nums whitespace-nowrap`}>
                           {entry.start && entry.end ? `${entry.start}–${entry.end}` : "—"}
                         </td>
-                        <td className={`${CELL} tabular-nums`}>{formatHoursShort(entry.hours)}</td>
+                        <td className={`${CELL} tabular-nums whitespace-nowrap`}>
+                          {entry.calendarHours > 0 ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="text-sub flex"
+                                title={`${formatHoursShort(entry.calendarHours)} added from the calendar`}
+                              >
+                                <CalendarIcon size={14} />
+                              </span>
+                              {formatHoursShort(entry.hours)}
+                              <span className="sr-only">
+                                , {formatHoursShort(entry.calendarHours)} of it from the calendar
+                              </span>
+                            </span>
+                          ) : (
+                            formatHoursShort(entry.hours)
+                          )}
+                        </td>
                         <td className={`${CELL} text-body`}>{entry.projectName}</td>
                         <td className={`${CELL} max-w-[320px]`}>
                           <p className="text-ink m-0 font-medium wrap-break-word">{entry.title || "Untitled"}</p>
-                          {entry.description && (
-                            <p className="text-body m-0 text-xs wrap-break-word">{entry.description}</p>
+                          {entry.calendarNotes ? (
+                            <ul className="m-0 mt-0.5 flex list-none flex-col gap-0.5 p-0">
+                              {entry.calendarNotes.map((note, index) => (
+                                <li key={index} className="text-body flex items-start gap-1.5 text-xs">
+                                  {note.fromCalendar && (
+                                    <span title="From the calendar" className="text-sub mt-px flex flex-none">
+                                      <CalendarIcon size={13} />
+                                      <span className="sr-only">From the calendar:</span>
+                                    </span>
+                                  )}
+                                  <span className="wrap-break-word">
+                                    {formatHoursShort(note.hours)} · {note.text}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            entry.description && (
+                              <p className="text-body m-0 text-xs wrap-break-word">{entry.description}</p>
+                            )
                           )}
                           <div className="mt-1 flex flex-wrap gap-1.5">
                             {entry.returned && <ToneChip tone="negative">Sent back</ToneChip>}

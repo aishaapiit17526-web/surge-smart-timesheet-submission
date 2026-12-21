@@ -5,6 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { isJiraIssueKey, jiraSourceRef } from "@/lib/connectors/jira-shared";
 import { requireEmployee } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { keepCalendarLinks } from "@/lib/timesheet/calendar-links";
 import { loadLoggableProjects } from "@/lib/timesheet/load";
 import {
   TIME_ZONE,
@@ -40,6 +41,10 @@ import {
   resubmitCorrections,
   submitForApproval,
 } from "@/server/timesheet-approvals/workflow";
+import {
+  addCalendarTime as addCalendarTimeFor,
+  removeCalendarTime as removeCalendarTimeFor,
+} from "@/server/timesheet/calendar-time";
 
 /*
  * Server Actions for My timesheet. The browser calls these, but anyone can
@@ -329,7 +334,10 @@ function isCellNoteList(value: unknown): value is CellNote[] {
         typeof note === "object" &&
         note !== null &&
         typeof note.hours === "number" &&
-        typeof note.text === "string",
+        typeof note.text === "string" &&
+        (note.commitmentId === undefined ||
+          note.commitmentId === null ||
+          typeof note.commitmentId === "string"),
     )
   );
 }
@@ -367,6 +375,7 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
   const notes = input.notes.map((note) => ({
     hours: roundHours(note.hours),
     text: note.text.trim(),
+    commitmentId: note.commitmentId ?? null,
   }));
 
   // 2. Which row: a task on one of the person's projects, or a category
@@ -491,14 +500,23 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
       create: { employeeId: employee.id, weekStart: toDbDate(input.weekStart) },
     }));
 
-  const noteRows = notes.map((note, position) => ({
-    hours: note.hours,
-    text: note.text,
-    position,
-  }));
+  // Notes from the calendar keep their link; the browser can't make new ones
+  const toRows = (saved: { commitmentId: string | null; scheduleVersion: number | null }[]) =>
+    keepCalendarLinks(notes, saved).map((note, position) => ({
+      hours: note.hours,
+      text: note.text,
+      position,
+      commitmentId: note.commitmentId,
+      scheduleVersion: note.scheduleVersion,
+    }));
   try {
     await prisma.$transaction(async (tx) => {
       if (existing) {
+        const saved = await tx.timesheetEntryNote.findMany({
+          where: { entryId: existing.id },
+          select: { commitmentId: true, scheduleVersion: true },
+        });
+        const noteRows = toRows(saved);
         await tx.timesheetEntryNote.deleteMany({ where: { entryId: existing.id } });
         await tx.timesheetEntry.update({
           where: { id: existing.id },
@@ -510,6 +528,7 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
           },
         });
       } else {
+        const noteRows = toRows([]);
         await tx.timesheetEntry.create({
           data: {
             timesheetId: sheet.id,
@@ -542,6 +561,33 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
 
   refresh();
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Calendar time: meetings from the person's own calendar, added on request
+// (server/timesheet/calendar-time.ts)
+// ---------------------------------------------------------------------------
+
+/** Adds the chosen meetings from the person's calendar to that week */
+export async function addCalendarTime(input: {
+  weekStart: string;
+  commitmentIds: string[];
+}): Promise<ActionResult> {
+  const employee = await requireEmployee();
+  const result = await addCalendarTimeFor(employee, input);
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Takes one meeting's time back off the person's timesheet */
+export async function removeCalendarTime(input: {
+  weekStart: string;
+  commitmentId: string;
+}): Promise<ActionResult> {
+  const employee = await requireEmployee();
+  const result = await removeCalendarTimeFor(employee, input);
+  if (result.ok) refresh();
+  return result;
 }
 
 /**
