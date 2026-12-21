@@ -4,7 +4,7 @@ import {
   canScheduleReminders,
   type ReminderTarget,
 } from "@/lib/calendar/reminders";
-import { KIND_LABEL } from "@/lib/calendar/kinds";
+import { KIND_LABEL, isTimeSpent } from "@/lib/calendar/kinds";
 import { formatColomboTime, formatLongDate } from "@/lib/calendar/time";
 import {
   ApiError,
@@ -275,6 +275,16 @@ export function CommitmentDetails({
             <dl className="sc-dl">
               <dt>Kind</dt>
               <dd>{KIND_LABEL[d.kind] ?? KIND_LABEL.MEETING}</dd>
+              {personal && isTimeSpent(d.kind) && (
+                <>
+                  <dt>Timesheet</dt>
+                  <dd>
+                    {d.countsAsWork
+                      ? "Work, counted when it's over"
+                      : "Private, not counted"}
+                  </dd>
+                </>
+              )}
               <dt>Date</dt>
               <dd>
                 {formatLongDate(d.localDate)} {start.getUTCFullYear()}

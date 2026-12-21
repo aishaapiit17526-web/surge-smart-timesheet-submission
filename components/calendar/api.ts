@@ -60,6 +60,8 @@ export interface Detail {
   id: string;
   category: Category;
   kind: CommitmentKind;
+  /** Personal ones: true = work, false = private, null = never asked */
+  countsAsWork: boolean | null;
   status: "ACTIVE" | "CANCELLED";
   title: string;
   description: string | null;

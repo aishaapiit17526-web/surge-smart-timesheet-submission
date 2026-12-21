@@ -6,6 +6,7 @@ import {
   COMMITMENT_KINDS,
   DEFAULT_KIND,
   KIND_LABEL,
+  isTimeSpent,
   type CommitmentKind,
 } from "@/lib/calendar/kinds";
 import {
@@ -95,6 +96,10 @@ export function CommitmentForm({
   const [title, setTitle] = useState(editing?.title ?? "");
   const [kind, setKind] = useState<CommitmentKind>(
     editing?.kind ?? DEFAULT_KIND,
+  );
+  // Personal only. Private until the person says it is work.
+  const [countsAsWork, setCountsAsWork] = useState(
+    editing?.countsAsWork ?? false,
   );
   const [date, setDate] = useState<DateKey>(
     editing?.localDate ?? seed?.date ?? "",
@@ -235,6 +240,7 @@ export function CommitmentForm({
     setMessage("");
     const common = {
       kind,
+      ...(category === "PERSONAL" && isTimeSpent(kind) ? { countsAsWork } : {}),
       title,
       date,
       startTime,
@@ -449,6 +455,40 @@ export function CommitmentForm({
           />
           {ERR(errors, "kind")}
         </label>
+
+        {category === "PERSONAL" && isTimeSpent(kind) && (
+          <div className="sc-field">
+            <span id="sc-counts-label">This is</span>
+            <div
+              className="sc-pills"
+              role="radiogroup"
+              aria-labelledby="sc-counts-label"
+              aria-describedby="sc-counts-note"
+            >
+              {[
+                { work: false, label: "Private" },
+                { work: true, label: "Work" },
+              ].map(({ work, label }) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={countsAsWork === work}
+                  className="sc-pill"
+                  onClick={() => setCountsAsWork(work)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="sc-note" id="sc-counts-note">
+              {countsAsWork
+                ? "Its hours go on your timesheet when it's over. Only you see the title."
+                : "It never goes on your timesheet."}
+            </p>
+            {ERR(errors, "countsAsWork")}
+          </div>
+        )}
 
         <div className="sc-row3">
           <label className="sc-field">

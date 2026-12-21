@@ -493,6 +493,7 @@ export async function createCommitment(actor: Actor, body: unknown) {
       data: {
         category: input.category,
         kind: input.kind,
+        countsAsWork: input.countsAsWork,
         title: input.title,
         description: input.description,
         location: input.location,
@@ -569,6 +570,7 @@ export async function createCommitment(actor: Actor, body: unknown) {
 
 const EDITABLE = [
   "kind",
+  "countsAsWork",
   "title",
   "description",
   "location",
@@ -584,11 +586,13 @@ export async function updateCommitment(
   return prisma.$transaction(async (tx) => {
     const { c } = await requireManage(tx, actor, id);
     // Category and scope cannot change on edit; reuse stored values for validation.
-    // The kind stays as stored unless the request explicitly sends a new one.
+    // The kind and "counts as work" stay as stored unless the request
+    // explicitly sends a new one.
     const sent = (body ?? {}) as Record<string, unknown>;
     const parsed = validateCommitment({
       ...sent,
       kind: sent.kind == null ? c.kind : sent.kind,
+      countsAsWork: sent.countsAsWork == null ? c.countsAsWork : sent.countsAsWork,
       category: c.category,
       projectId: c.projectId,
       departmentId: c.departmentId,
@@ -639,6 +643,7 @@ export async function updateCommitment(
       where: { id },
       data: {
         kind: input.kind,
+        countsAsWork: input.countsAsWork,
         title: input.title,
         description: input.description,
         location: input.location,

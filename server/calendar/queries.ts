@@ -545,6 +545,8 @@ export async function commitmentDetail(actor: Actor, id: string) {
     id: c.id,
     category: c.category,
     kind: c.kind,
+    // Personal details are only ever loaded for their owner
+    countsAsWork: c.countsAsWork,
     status: c.status,
     title: c.title,
     description: c.description,

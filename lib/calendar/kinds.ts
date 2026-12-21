@@ -35,3 +35,8 @@ export function isCommitmentKind(value: unknown): value is CommitmentKind {
     (COMMITMENT_KINDS as readonly string[]).includes(value)
   );
 }
+
+/** Kinds of commitment that are time spent, so they can go on a timesheet */
+export function isTimeSpent(kind: CommitmentKind): boolean {
+  return kind === "MEETING" || kind === "FOCUS" || kind === "LEARNING";
+}
