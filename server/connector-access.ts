@@ -127,7 +127,7 @@ export async function listJiraAccessProjects(): Promise<JiraAccessProject[]> {
 }
 
 export type JiraAccessResult =
-  | { ok: true; message: string }
+  | { ok: true }
   | { ok: false; error: string };
 
 /** IT admins only: switches Jira on or off for one person on one project */
@@ -147,7 +147,7 @@ export function setJiraPersonAccess(
     });
     const project = await tx.project.findUnique({
       where: { id: projectId },
-      select: { name: true, isActive: true, ...TEAM_SELECT },
+      select: { isActive: true, ...TEAM_SELECT },
     });
     if (!project?.isActive || !approvedJiraTargets(requests).has(projectId)) {
       return { ok: false, error: NOT_APPROVED };
@@ -189,12 +189,6 @@ export function setJiraPersonAccess(
       },
     });
 
-    const name = person?.fullName ?? "This person";
-    return {
-      ok: true,
-      message: on
-        ? `${name} now gets Jira suggestions for ${project.name}.`
-        : `${name} no longer gets Jira suggestions for ${project.name}.`,
-    };
+    return { ok: true };
   });
 }

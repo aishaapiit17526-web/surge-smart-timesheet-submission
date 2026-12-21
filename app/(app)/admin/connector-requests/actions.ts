@@ -20,7 +20,7 @@ import {
  */
 
 export type ReviewActionResult =
-  | { ok: true; message: string }
+  | { ok: true }
   | { ok: false; error?: string; reasonError?: string };
 
 const BAD_REQUEST = "Something went wrong. Refresh the page and try again.";
@@ -33,9 +33,7 @@ function refreshPages(projectId: string | undefined) {
 
 function toActionResult(result: ReviewResult): ReviewActionResult {
   refreshPages(result.projectId);
-  return result.ok
-    ? { ok: true, message: result.message }
-    : { ok: false, error: result.error };
+  return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 
 export async function approveRequestAction(

@@ -18,8 +18,8 @@ export const MAX_DAY_HOURS = 12;
 export const STANDARD_DAY_HOURS = 7;
 /**
  * A normal working week (5 x 7 hours). Overtime is only the hours above the
- * week's target, never a single long day. It is also the least a week
- * needs before it can be submitted.
+ * week's target, never a single long day. A week with fewer hours can still
+ * be submitted.
  */
 export const STANDARD_WEEK_HOURS = 35;
 /**
@@ -118,7 +118,7 @@ export function weekOvertime(
   return roundHours(Math.max(total - targetHours, 0));
 }
 
-/** Hours still needed before the week can be submitted, or 0 */
+/** How many hours the week is short of its target, or 0 */
 export function hoursShortOfTarget(total: number, targetHours: number): number {
   return roundHours(Math.max(targetHours - total, 0));
 }

@@ -5,7 +5,6 @@ import {
   ALREADY_PENDING_ERROR,
   canReviewConnectorRequests,
   CONNECTOR_AUDIT_ACTIONS,
-  describeRequest,
   getConnectionsAccess,
   getConnectionState,
   getNewRequestError,
@@ -283,7 +282,7 @@ export async function countPendingConnectorRequests(): Promise<number> {
 }
 
 export type ReviewResult =
-  | { ok: true; projectId: string; message: string }
+  | { ok: true; projectId: string }
   | { ok: false; error: string; projectId?: string };
 
 interface Reviewer {
@@ -371,14 +370,6 @@ async function decide(
       },
     });
 
-    const what = `${describeRequest(connector, request.target)} for ${request.project.name}`;
-    return {
-      ok: true,
-      projectId: request.projectId,
-      message:
-        decision.status === "APPROVED"
-          ? `Approved ${what}.`
-          : `Rejected ${what}. The project manager can see your reason.`,
-    };
+    return { ok: true, projectId: request.projectId };
   });
 }

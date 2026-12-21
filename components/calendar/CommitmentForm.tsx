@@ -252,7 +252,7 @@ export function CommitmentForm({
           method: "PATCH",
           json: common,
         });
-        onSaved("Commitment updated.");
+        onSaved("Commitment updated");
       } else {
         await api("/commitments", {
           method: "POST",
@@ -270,8 +270,8 @@ export function CommitmentForm({
         });
         onSaved(
           organisational
-            ? "Commitment created and participants notified."
-            : "Commitment saved.",
+            ? "Created. Participants notified."
+            : "Added to your calendar",
         );
       }
     } catch (error) {

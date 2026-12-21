@@ -46,6 +46,7 @@ export function CalendarPane({
   onSelectedChange,
   focusedId,
   onFocus,
+  onSaved,
   onClose,
 }: {
   id: string;
@@ -59,10 +60,12 @@ export function CalendarPane({
   onSelectedChange: (ids: string[]) => void;
   focusedId: string | null;
   onFocus: (id: string | null) => void;
+  /** Meetings were added or taken off: says so in a toast */
+  onSaved: (text: string) => void;
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
-  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [error, setError] = useState("");
   const [saving, startSaving] = useTransition();
   const days = weekDates(weekStart);
   const list = items ?? [];
@@ -78,7 +81,7 @@ export function CalendarPane({
   const focused = list.find((item) => item.id === focusedId) ?? null;
 
   function toggle(item: CalendarItem) {
-    setMessage(null);
+    setError("");
     onFocus(item.id);
     if (!canAdd || !isAddable(item)) return;
     onSelectedChange(
@@ -89,7 +92,7 @@ export function CalendarPane({
   }
 
   function selectAllReady() {
-    setMessage(null);
+    setError("");
     onSelectedChange([...new Set([...selected, ...ready.map((item) => item.id)])]);
   }
 
@@ -100,12 +103,12 @@ export function CalendarPane({
       const result = await addCalendarTime({ weekStart, commitmentIds: ids });
       if (result.ok) {
         onSelectedChange([]);
-        setMessage({
-          text: `Added ${formatDuration(total)} from ${ids.length === 1 ? "1 meeting" : `${ids.length} meetings`} to your timesheet.`,
-          error: false,
-        });
+        setError("");
+        onSaved(
+          `${formatDuration(total)} added from ${ids.length === 1 ? "1 meeting" : `${ids.length} meetings`}`,
+        );
       } else {
-        setMessage({ text: result.error, error: true });
+        setError(result.error);
       }
     });
   }
@@ -113,11 +116,8 @@ export function CalendarPane({
   function remove(item: CalendarItem) {
     startSaving(async () => {
       const result = await removeCalendarTime({ weekStart, commitmentId: item.id });
-      setMessage(
-        result.ok
-          ? { text: `Took ${item.title} off your timesheet.`, error: false }
-          : { text: result.error, error: true },
-      );
+      setError(result.ok ? "" : result.error);
+      if (result.ok) onSaved("Meeting removed from your timesheet");
     });
   }
 
@@ -282,9 +282,9 @@ export function CalendarPane({
 
       <p
         role="status"
-        className={`m-0 text-[12.5px] empty:hidden ${message?.error ? "text-danger" : "text-body"}`}
+        className="text-danger m-0 text-[12.5px] empty:hidden"
       >
-        {message?.text}
+        {error}
       </p>
 
       {focused && !(chosen.length > 0 && selected.includes(focused.id)) && (

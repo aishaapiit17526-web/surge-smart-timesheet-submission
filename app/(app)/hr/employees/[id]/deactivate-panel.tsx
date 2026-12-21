@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { BlockedIcon } from "@/components/layout/icons";
 import { BUTTON_STYLES } from "@/components/ui/button";
+import { showToast } from "@/components/ui/toast";
 import type { ActiveFormState } from "../actions";
 
 const TEXT = "m-0 text-[13px] leading-[1.45]";
@@ -25,9 +26,19 @@ export function DeactivatePanel({
   /** setEmployeeActiveAction, bound on the server to this employee */
   action: (state: ActiveFormState) => Promise<ActiveFormState>;
 }) {
-  const [state, formAction, pending] = useActionState(action, { error: null });
+  const [state, formAction, pending] = useActionState(
+    async (previous: ActiveFormState) => {
+      const result = await action(previous);
+      if (!result.error) {
+        showToast({
+          text: isActive ? `${name} deactivated` : `${name} reactivated`,
+        });
+      }
+      return result;
+    },
+    { error: null },
+  );
   const [confirming, setConfirming] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
   const [shownActive, setShownActive] = useState(isActive);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const mainButtonRef = useRef<HTMLButtonElement>(null);
@@ -35,14 +46,11 @@ export function DeactivatePanel({
     null,
   );
 
-  // The page refreshed after a (de)activation: close the question, say what
-  // happened, and put focus on the panel's new button
+  // The page refreshed after a (de)activation: close the question, and
+  // put focus on the panel's new button
   if (shownActive !== isActive) {
     setShownActive(isActive);
     setConfirming(false);
-    setAnnouncement(
-      isActive ? `${name} was reactivated.` : `${name} was deactivated.`,
-    );
     setFocusTarget("button");
   }
 
@@ -146,9 +154,6 @@ export function DeactivatePanel({
           {state.error}
         </p>
       )}
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
     </section>
   );
 }

@@ -12,6 +12,7 @@ import { CalendarIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { BUTTON_STYLES } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { showToast } from "@/components/ui/toast";
 import { APPROVAL_RULES } from "@/lib/timesheet/approval-rules";
 import { formatLongDate } from "@/lib/timesheet/week";
 import type { MyStep, ReviewDetail } from "@/server/timesheet-approvals/queries";
@@ -35,6 +36,21 @@ function Bar({ value, max, alert = false }: { value: number; max: number; alert?
   );
 }
 
+/** The toast when a review is approved but the week isn't finished */
+function approvedText(steps: MyStep[]): string {
+  if (steps.length !== 1) return `${steps.length} reviews approved`;
+  switch (steps[0].kind) {
+    case "PROJECT":
+      return `${steps[0].scope} hours approved`;
+    case "INTERNAL":
+      return "Internal work approved";
+    case "FINAL":
+      return "Final review approved";
+    case "EXCEPTION":
+      return "HR policy exception approved";
+  }
+}
+
 /**
  * One submitted week as the reviewer may see it. A Project Manager sees
  * their projects' entries in full and only daily totals for other work.
@@ -46,7 +62,6 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
   const [comment, setComment] = useState("");
   const [confirm, setConfirm] = useState<MyStep[] | null>(null);
   const [changesFor, setChangesFor] = useState<MyStep | null>(null);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const full = detail.view === "full";
@@ -78,11 +93,7 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
       }
       setError(null);
       setComment("");
-      setMessage(
-        result.finalized
-          ? "Approved. The week is now locked."
-          : `Approved ${steps.map((s) => s.scope).join(", ")}.`,
-      );
+      showToast({ text: result.finalized ? "Approved" : approvedText(steps) });
     });
   }
 
@@ -98,12 +109,9 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
         actions={<ToneChip tone={detail.tone}>{detail.statusLabel}</ToneChip>}
       />
 
-      {(message || error) && (
-        <p
-          role={error ? "alert" : "status"}
-          className={`m-0 rounded-[14px] px-4 py-3 text-sm ${error ? "bg-danger-bg text-ink" : "bg-status-active-bg text-ink"}`}
-        >
-          {error ?? message}
+      {error && (
+        <p role="alert" className="bg-danger-bg text-ink m-0 rounded-[14px] px-4 py-3 text-sm">
+          {error}
         </p>
       )}
 
@@ -449,7 +457,7 @@ export function ReviewScreen({ detail }: { detail: ReviewDetail }) {
           onDone={(text) => {
             setChangesFor(null);
             setError(null);
-            setMessage(text);
+            showToast({ text });
           }}
         />
       )}
@@ -506,7 +514,7 @@ function ChangesDialog({
         chosen,
       );
       if (!result.ok) setError(result.error);
-      else onDone(`Changes requested on ${chosen.length === 1 ? "1 entry" : `${chosen.length} entries`}. ${detail.employee.name} has been told.`);
+      else onDone(`Changes requested on ${chosen.length === 1 ? "1 entry" : `${chosen.length} entries`}`);
     });
   }
 

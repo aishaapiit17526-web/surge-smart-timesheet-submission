@@ -17,7 +17,7 @@ export function PersonAccess({
   projectName: string;
   people: JiraAccessPerson[];
 }) {
-  const [message, setMessage] = useState<{ text: string; good: boolean }>();
+  const [error, setError] = useState("");
   const [saving, startSaving] = useTransition();
 
   function toggle(person: JiraAccessPerson) {
@@ -27,11 +27,7 @@ export function PersonAccess({
         person.employeeId,
         !person.on,
       );
-      setMessage(
-        result.ok
-          ? { text: result.message, good: true }
-          : { text: result.error, good: false },
-      );
+      setError(result.ok ? "" : result.error);
     });
   }
 
@@ -73,12 +69,9 @@ export function PersonAccess({
           </li>
         ))}
       </ul>
-      {message && (
-        <p
-          role="status"
-          className={`m-0 text-sm ${message.good ? "text-ink" : "text-body"}`}
-        >
-          {message.text}
+      {error && (
+        <p role="status" className="text-body m-0 text-sm">
+          {error}
         </p>
       )}
     </div>

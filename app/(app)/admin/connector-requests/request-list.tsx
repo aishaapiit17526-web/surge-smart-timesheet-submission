@@ -9,7 +9,6 @@ import {
   type RefObject,
 } from "react";
 import {
-  CheckIcon,
   ConnectorIcon,
   InfoIcon,
   ShieldIcon,
@@ -25,8 +24,10 @@ import {
   textareaClass,
 } from "@/components/ui/dialog-parts";
 import { Modal } from "@/components/ui/modal";
+import { showToast } from "@/components/ui/toast";
 import type { RequestStatus } from "@/generated/prisma/enums";
 import {
+  CONNECTOR_LABELS,
   getReasonError,
   REASON_MAX,
   type ProjectConnector,
@@ -54,8 +55,6 @@ export interface RequestCardData {
   rejectionReason: string | null;
 }
 
-type Notice = { kind: "done" | "error"; text: string } | null;
-
 const NETWORK_ERROR =
   "That couldn't be saved. Check your connection and try again.";
 
@@ -75,23 +74,18 @@ export function RequestList({
 }) {
   const headingId = useId();
   const listRef = useRef<HTMLElement>(null);
-  const [notice, setNotice] = useState<Notice>(null);
+  const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<RequestCardData | null>(null);
   const [, startTransition] = useTransition();
 
   /** After a card is handled it leaves this list, so focus the list */
-  function finish(result: ReviewActionResult) {
-    setNotice(
-      result.ok
-        ? { kind: "done", text: result.message }
-        : { kind: "error", text: result.error ?? NETWORK_ERROR },
-    );
+  function focusList() {
     requestAnimationFrame(() => listRef.current?.focus());
   }
 
   function approve(card: RequestCardData) {
-    setNotice(null);
+    setError("");
     setBusyId(card.id);
     startTransition(async () => {
       let result: ReviewActionResult;
@@ -101,7 +95,12 @@ export function RequestList({
         result = { ok: false, error: NETWORK_ERROR };
       }
       setBusyId(null);
-      finish(result);
+      if (result.ok) {
+        showToast({
+          text: `${CONNECTOR_LABELS[card.connector]} approved for ${card.projectName}`,
+        });
+      } else setError(result.error ?? NETWORK_ERROR);
+      focusList();
     });
   }
 
@@ -116,18 +115,7 @@ export function RequestList({
         {heading}
       </h2>
 
-      {/* Always on the page, so screen readers announce what changes in it */}
-      <div role="status" aria-live="polite">
-        {notice?.kind === "done" && (
-          <p className="bg-status-active-bg text-status-active-text m-0 flex items-start gap-2.5 rounded-[14px] px-4 py-3 text-sm font-medium">
-            <span className="flex">
-              <CheckIcon size={18} />
-            </span>
-            {notice.text}
-          </p>
-        )}
-      </div>
-      {notice?.kind === "error" && (
+      {error && (
         <p
           role="alert"
           className="bg-danger-bg text-ink m-0 flex items-start gap-2.5 rounded-[14px] px-4 py-3 text-sm"
@@ -135,7 +123,7 @@ export function RequestList({
           <span className="text-brand flex">
             <InfoIcon />
           </span>
-          {notice.text}
+          {error}
         </p>
       )}
 
@@ -151,7 +139,7 @@ export function RequestList({
             busy={busyId === card.id}
             onApprove={() => approve(card)}
             onReject={() => {
-              setNotice(null);
+              setError("");
               setRejecting(card);
             }}
           />
@@ -161,9 +149,12 @@ export function RequestList({
       <RejectDialog
         card={rejecting}
         onClose={() => setRejecting(null)}
-        onDone={(result) => {
+        onDone={(card) => {
           setRejecting(null);
-          finish(result);
+          showToast({
+            text: `${CONNECTOR_LABELS[card.connector]} request rejected for ${card.projectName}`,
+          });
+          focusList();
         }}
       />
     </section>
@@ -267,7 +258,7 @@ function RejectDialog({
 }: {
   card: RequestCardData | null;
   onClose: () => void;
-  onDone: (result: ReviewActionResult) => void;
+  onDone: (card: RequestCardData) => void;
 }) {
   const titleId = useId();
   const subtitleId = useId();
@@ -310,7 +301,7 @@ function RejectForm({
   subtitleId: string;
   reasonRef: RefObject<HTMLTextAreaElement | null>;
   onCancel: () => void;
-  onDone: (result: ReviewActionResult) => void;
+  onDone: (card: RequestCardData) => void;
 }) {
   const id = useId();
   const [reason, setReason] = useState("");
@@ -342,7 +333,7 @@ function RejectForm({
       }
 
       if (result.ok) {
-        onDone(result);
+        onDone(card);
       } else if (result.reasonError) {
         setReasonError(result.reasonError);
         reasonRef.current?.focus();

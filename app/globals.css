@@ -98,7 +98,7 @@
     0 30px 80px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --backdrop: rgba(0, 0, 0, 0.28);
 
-  /* My timesheet: the smoky glass of the "Submitted" and "Recalled" pop-ups,
+  /* The smoky glass of the toast (components/ui/toast.tsx),
      the same in both themes */
   --smoke-filter: blur(9px) saturate(1.9) brightness(0.52);
   --smoke-tint: linear-gradient(
@@ -410,22 +410,22 @@ body {
   }
 
   /*
-   * My timesheet: the "Submitted" and "Recalled" pop-ups at the bottom right.
-   * Each starts as a circle with its icon, then opens to the left. The box
-   * itself never fades in: that would stop the glass from seeing the page.
+   * The toast at the bottom right (components/ui/toast.tsx). It starts as a
+   * circle with its icon, then opens to the left. The box itself never fades
+   * in: that would stop the glass from seeing the page. It is above the
+   * calendar's own dialog (.sc-overlay).
    */
-  .week-toast-area {
-    --toast-width: min(344px, calc(100vw - 48px));
+  .toast-area {
     position: fixed;
     right: 24px;
     bottom: 32px;
-    z-index: 40;
+    z-index: 60;
   }
 
-  .week-toast {
+  .toast {
+    --toast-width: min(var(--toast-wanted), calc(100vw - 48px));
     position: relative;
     width: var(--toast-width);
-    height: 52px;
     border-radius: 26px;
     color: #ffffff;
     box-shadow:
@@ -436,7 +436,7 @@ body {
       toast-open 0.46s cubic-bezier(0.3, 0, 0.1, 1) 0.5s both;
   }
 
-  .week-toast[data-closing] {
+  .toast[data-closing] {
     animation:
       toast-appear 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both,
       toast-open 0.46s cubic-bezier(0.3, 0, 0.1, 1) 0.5s both,
@@ -444,14 +444,13 @@ body {
   }
 
   /* Cuts off what doesn't fit while the box is still opening */
-  .week-toast-clip {
-    position: absolute;
-    inset: 0;
+  .toast-clip {
+    position: relative;
     overflow: hidden;
     border-radius: inherit;
   }
 
-  .week-toast-glass {
+  .toast-glass {
     position: absolute;
     top: 0;
     right: 0;
@@ -463,7 +462,7 @@ body {
     backdrop-filter: var(--smoke-filter);
   }
 
-  .week-toast-glint {
+  .toast-glint {
     position: absolute;
     top: 0;
     left: 0;
@@ -479,7 +478,7 @@ body {
     animation: toast-glint 0.8s ease-in-out 0.62s both;
   }
 
-  .week-toast-rim {
+  .toast-rim {
     position: absolute;
     inset: 0;
     border-radius: inherit;
@@ -487,17 +486,16 @@ body {
     pointer-events: none;
   }
 
-  .week-toast-row {
-    position: absolute;
-    top: 0;
-    left: 0;
+  /* 52px high, unless the text needs more than two lines */
+  .toast-row {
+    position: relative;
     display: flex;
     width: var(--toast-width);
-    height: 100%;
+    min-height: 52px;
     align-items: center;
   }
 
-  .week-toast-icon {
+  .toast-icon {
     display: grid;
     width: 52px;
     height: 52px;
@@ -505,28 +503,30 @@ body {
     place-items: center;
   }
 
-  .week-toast-icon path {
+  .toast-icon path {
     stroke-dasharray: 20;
     animation: toast-draw 0.3s cubic-bezier(0.5, 0.1, 0.3, 1) 0.14s both;
   }
 
-  .week-toast-text {
+  .toast-text {
     min-width: 0;
     flex: 1;
+    padding-block: 8px;
     font-size: 14px;
     font-weight: 500;
     line-height: 18px;
+    overflow-wrap: anywhere;
     animation: toast-fade 0.25s ease 0.68s both;
   }
 
-  .week-toast-recall,
-  .week-toast-close {
+  .toast-button,
+  .toast-close {
     height: 44px;
     flex: none;
     animation: toast-fade 0.25s ease 0.75s both;
   }
 
-  .week-toast-recall {
+  .toast-button {
     border-left: 1px solid rgba(255, 255, 255, 0.24);
     padding: 0 14px;
     font-size: 14px;
@@ -535,7 +535,7 @@ body {
     text-underline-offset: 3px;
   }
 
-  .week-toast-close {
+  .toast-close {
     display: grid;
     width: 44px;
     margin-right: 6px;
@@ -543,8 +543,8 @@ body {
     color: #f2f2f4;
   }
 
-  .week-toast-recall:focus-visible,
-  .week-toast-close:focus-visible {
+  .toast-button:focus-visible,
+  .toast-close:focus-visible {
     outline: 2px solid #ffffff;
     outline-offset: -4px;
     border-radius: 22px;
@@ -627,7 +627,7 @@ body {
   /* Both, in Chrome and Edge: the page bends a little at the edges of the
      glass. glass-lens.tsx makes the filters and sets data-lens. */
   @media not (prefers-reduced-transparency: reduce) {
-    .week-toast-glass[data-lens],
+    .toast-glass[data-lens],
     .dark .submit-question-glass[data-lens] {
       backdrop-filter: blur(9px) var(--lens) saturate(1.9) brightness(0.52);
     }
@@ -641,7 +641,7 @@ body {
   @supports not (
     (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
   ) {
-    .week-toast-glass {
+    .toast-glass {
       background: #3b3a3e;
     }
 
@@ -652,7 +652,7 @@ body {
 
   /* ...or when the person asked for less transparency */
   @media (prefers-reduced-transparency: reduce) {
-    .week-toast-glass {
+    .toast-glass {
       background: #3b3a3e;
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
@@ -667,17 +667,17 @@ body {
 
   /* No movement for people who asked for less: everything is simply there */
   @media (prefers-reduced-motion: reduce) {
-    .week-toast,
-    .week-toast-icon path,
-    .week-toast-text,
-    .week-toast-recall,
-    .week-toast-close,
+    .toast,
+    .toast-icon path,
+    .toast-text,
+    .toast-button,
+    .toast-close,
     .submit-question {
       animation: none;
     }
 
-    .week-toast-glint,
-    .week-toast[data-closing] {
+    .toast-glint,
+    .toast[data-closing] {
       display: none;
     }
   }
@@ -699,7 +699,7 @@ body {
   }
 }
 
-/* My timesheet: the "Submitted" and "Recalled" pop-ups */
+/* The toast */
 @keyframes toast-appear {
   from {
     transform: scale(0.2);
@@ -731,7 +731,7 @@ body {
     transform: translateX(-90px);
   }
   to {
-    transform: translateX(390px);
+    transform: translateX(calc(var(--toast-width) + 46px));
   }
 }
 

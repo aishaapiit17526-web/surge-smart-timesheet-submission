@@ -122,7 +122,7 @@ describe("overtime", () => {
     expect(isLongDay(10.25)).toBe(true);
   });
 
-  it("says how many hours are still needed to submit", () => {
+  it("says how many hours a week is short of its target", () => {
     expect(hoursShortOfTarget(30, 35)).toBe(5);
     expect(hoursShortOfTarget(35, 35)).toBe(0);
     expect(hoursShortOfTarget(40, 35)).toBe(0);
