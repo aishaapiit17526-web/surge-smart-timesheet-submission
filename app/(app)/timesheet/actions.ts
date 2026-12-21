@@ -19,6 +19,8 @@ import {
   type EntrySource,
   type NewEntryInput,
 } from "@/lib/timesheet/week";
+import { loadCommitSuggestions } from "@/lib/connectors/github";
+import type { CommitSuggestionsResult } from "@/lib/connectors/github-shared";
 import {
   categoryLabel,
   checkCell,
@@ -32,6 +34,7 @@ import {
 import {
   correctReturnedCell,
   correctReturnedEntry,
+  recallTimesheet,
   removeReturnedEntry,
   rerouteTimesheet,
   resubmitCorrections,
@@ -189,6 +192,29 @@ export async function submitTimesheet(
 
   refresh();
   return { ok: true };
+}
+
+/**
+ * Takes the signed-in person's submitted week back, so it can be changed and
+ * submitted again. Refused once a reviewer has acted on it.
+ */
+export async function recallWeek(
+  timesheetId: string,
+  submissionVersion: number,
+): Promise<ActionResult> {
+  const employee = await requireEmployee();
+  if (typeof timesheetId !== "string" || !Number.isInteger(submissionVersion)) {
+    return INVALID;
+  }
+  const result = await recallTimesheet(
+    prisma,
+    employee.id,
+    timesheetId,
+    submissionVersion,
+  );
+  // Also when it was refused: the week changed, so Recall must disappear
+  refresh();
+  return result.ok ? { ok: true } : result;
 }
 
 /**
@@ -516,4 +542,25 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
 
   refresh();
   return { ok: true };
+}
+
+/**
+ * GitHub commits to suggest as notes for one grid cell: the signed-in
+ * person's own commits on that day that mention the task's Jira key.
+ */
+export async function getCommitSuggestions(input: {
+  taskId: string;
+  date: string;
+}): Promise<CommitSuggestionsResult> {
+  const employee = await requireEmployee();
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    typeof input.taskId !== "string" ||
+    input.taskId.length > 64 ||
+    !isValidDate(input.date)
+  ) {
+    return { status: "none" };
+  }
+  return loadCommitSuggestions(employee.id, input.taskId, input.date);
 }

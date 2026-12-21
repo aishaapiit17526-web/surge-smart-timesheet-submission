@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
+const PLACE =
+  "m-auto max-h-[calc(100dvh-32px)] max-w-[calc(100%-32px)] border-0 p-0";
+const CARD =
+  "bg-dialog-bg text-body shadow-dialog backdrop:bg-backdrop overflow-hidden rounded-[24px] backdrop-blur-[40px]";
+const BARE = "overflow-visible bg-transparent";
+
 /**
  * A pop-up dialog over a dimmed page (docs/design/f3-f4-project-teams).
  *
@@ -21,6 +27,7 @@ export function Modal({
   describedBy,
   alert = false,
   initialFocus,
+  bare = false,
   className = "",
   children,
 }: {
@@ -35,6 +42,8 @@ export function Modal({
   alert?: boolean;
   /** Focused when the dialog opens. Defaults to the first button or field. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Leaves out the card's colours, corners and dimmed page: `className` has its own */
+  bare?: boolean;
   /** Width, e.g. "w-[520px]" */
   className?: string;
   children: ReactNode;
@@ -65,7 +74,7 @@ export function Modal({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className={`bg-dialog-bg text-body shadow-dialog backdrop:bg-backdrop m-auto max-h-[calc(100dvh-32px)] max-w-[calc(100%-32px)] overflow-hidden rounded-[24px] border-0 p-0 backdrop-blur-[40px] ${className}`}
+      className={`${PLACE} ${bare ? BARE : CARD} ${className}`}
     >
       {open && children}
     </dialog>

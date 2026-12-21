@@ -15,6 +15,7 @@ import {
   listConnectorRequests,
   type ConnectorRequestRow,
 } from "@/server/connectors";
+import { CompanyGitHub } from "./company-github";
 import { CompanyJira } from "./company-jira";
 import { RequestList, type RequestCardData } from "./request-list";
 
@@ -37,6 +38,9 @@ export default async function ConnectorRequestsPage({
   const status = parseStatusParam(params.status);
   // After connecting the company Jira: ?jira=connected, cancelled, ...
   const jiraResult = typeof params.jira === "string" ? params.jira : undefined;
+  // After connecting the company GitHub: ?github=connected, cancelled, ...
+  const githubResult =
+    typeof params.github === "string" ? params.github : undefined;
 
   const [rows, counts] = await Promise.all([
     listConnectorRequests(status),
@@ -53,6 +57,7 @@ export default async function ConnectorRequestsPage({
       />
 
       <CompanyJira result={jiraResult} />
+      <CompanyGitHub result={githubResult} />
 
       <TabLinks
         label="Request status"

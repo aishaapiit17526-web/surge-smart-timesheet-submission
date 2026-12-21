@@ -14,7 +14,8 @@ import {
   type GridCell,
   type RowRef,
 } from "@/lib/timesheet/grid";
-import { saveCell } from "./actions";
+import type { CommitSuggestion } from "@/lib/connectors/github-shared";
+import { getCommitSuggestions, saveCell } from "./actions";
 
 /**
  * The small form that opens next to a cell when it is clicked: the hours in
@@ -62,6 +63,35 @@ export function CellEditor({
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const max = maxCellHours(otherHoursThatDay);
+  // The person's GitHub commits for this task and day, offered as notes
+  const [commits, setCommits] = useState<CommitSuggestion[] | null>(null);
+  const [githubNote, setGithubNote] = useState<string | null>(null);
+  const taskId = rowRef?.taskId;
+
+  useEffect(() => {
+    if (readOnly || !taskId) return;
+    let current = true;
+    getCommitSuggestions({ taskId, date: cell.date })
+      .then((result) => {
+        if (!current) return;
+        setCommits(result.status === "ok" ? result.commits : []);
+        setGithubNote(
+          result.status === "ok" && result.commits.length === 0
+            ? "No GitHub commits that mention this task on this day."
+            : result.status === "not-connected"
+              ? "GitHub can't be read right now. Ask IT to check the company GitHub connection."
+              : result.status === "error"
+                ? "GitHub couldn't be reached just now."
+                : null,
+        );
+      })
+      .catch(() => {
+        if (current) setCommits([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [readOnly, taskId, cell.date]);
 
   // Focus the hours when it opens; close with Escape or a click outside
   useEffect(() => {
@@ -108,6 +138,12 @@ export function CellEditor({
   function addNote() {
     const part = unexplained > 0 ? unexplained : HOUR_STEP;
     setNotes([...notes, { hours: part, text: "" }]);
+    setError(null);
+  }
+
+  function addCommitNote(commit: CommitSuggestion) {
+    const part = unexplained > 0 ? unexplained : HOUR_STEP;
+    setNotes([...notes, { hours: part, text: commit.message }]);
     setError(null);
   }
 
@@ -307,6 +343,43 @@ export function CellEditor({
           >
             + Add a note for {notes.length ? "another" : "all or"} part of the hours
           </button>
+          {commits && commits.length > 0 && (
+            <div className="mt-3">
+              <p className="text-sub m-0 mb-1 text-xs">
+                From your GitHub commits that day
+              </p>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {commits.map((commit) => {
+                  const added = notes.some((note) => note.text === commit.message);
+                  return (
+                    <li key={commit.sha}>
+                      <button
+                        type="button"
+                        disabled={added || !(hours > 0)}
+                        onClick={() => addCommitNote(commit)}
+                        className="focus-ring hover:bg-ink/4 flex min-h-11 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left disabled:opacity-50"
+                      >
+                        <span aria-hidden="true" className="text-sub flex-none text-sm">
+                          {added ? "✓" : "+"}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="text-ink block truncate text-[12.5px]">
+                            {commit.message}
+                          </span>
+                          <span className="text-sub block text-[11px]">
+                            {commit.time} · {commit.repo}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {githubNote && (
+            <p className="text-sub m-0 mt-2 text-[11.5px]">{githubNote}</p>
+          )}
           {notes.length > 0 && unexplained > 0 && (
             <p className="text-sub m-0 mt-1.5 text-[11.5px]">
               {formatDuration(unexplained)} without a note

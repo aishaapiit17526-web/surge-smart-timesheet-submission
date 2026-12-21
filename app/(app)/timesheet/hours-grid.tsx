@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { LockIcon } from "@/components/layout/icons";
 import {
   dayOvertime,
   formatCellHours,
@@ -83,7 +84,11 @@ export function HoursGrid({
           {jiraNote && week.mode === "edit" && (
             <p className="text-sub m-0 text-xs">{jiraNote}</p>
           )}
-          <WeekChipLabel chip={week.chip} />
+          {week.mode === "readonly" ? (
+            <ViewOnlyChip approved={week.chip === "Approved"} />
+          ) : (
+            <WeekChipLabel chip={week.chip} />
+          )}
         </div>
       </div>
 
@@ -231,6 +236,16 @@ export function HoursGrid({
       </div>
 
     </section>
+  );
+}
+
+/** Why nothing in the grid can be changed: black, white in the dark theme */
+function ViewOnlyChip({ approved }: { approved: boolean }) {
+  return (
+    <span className="bg-ink text-surface inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] whitespace-nowrap">
+      <LockIcon size={12} />
+      {approved ? "View only, approved" : "View only, pending approval"}
+    </span>
   );
 }
 

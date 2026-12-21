@@ -228,6 +228,8 @@ export interface GridWeek {
   weekStart: string;
   timesheetId: string | null;
   submissionVersion: number;
+  /** Submitted, and no reviewer has acted yet: it can still be taken back */
+  canRecall: boolean;
   mode: GridMode;
   chip: WeekChip;
   /** e.g. "Submitted Fri 11 Dec", "Approved by Ruwan Perera", "Next week" */

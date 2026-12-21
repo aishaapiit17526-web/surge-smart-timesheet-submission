@@ -31,6 +31,14 @@ How the code applies them (`lib/timesheet/approval-routing.ts`, one pure functio
 
 Authority comes from records, not job titles: PM = `Project.managerId`, Department Head = `Department.headId`, senior reviewer = `TimesheetSeniorReviewer`. It is checked again at every decision, so a replaced PM can no longer approve.
 
+**Recall.** The employee can take a submitted week back with *Recall*, without a confirmation, only while all of these are true (`canRecall` in `lib/timesheet/approval-status.ts`, used by both the server check and the page):
+
+1. It is their own week, and its status is `SUBMITTED`.
+2. No reviewer has acted. One approval or change request ends it, even when other reviews are still pending. Every `TimesheetReview` row counts, `SUPERSEDED` ones too.
+3. It isn't a submission after a reviewer sent it back: the week has no `TimesheetEntryReturn` row, and wasn't last submitted from `REJECTED`.
+
+A recalled week is a draft again: it leaves the reviewers' inbox and sidebar count, its review steps are `SUPERSEDED`, the reviewers who had it pending get a notification, and the history shows *Recalled the week*. The time entries don't change. `submissionVersion` stays as it is, so a reviewer's open page can't approve the draft, and the next submission has a higher version, opens every review again and restarts the overdue clock. That week can be recalled again. *Resubmitted* is shown only after a reviewer requested changes, not after a recall.
+
 **HR (proposed refinement).** The original backlog had HR review every timesheet. This proposal has HR review only *policy exceptions*. Both are one setting in `lib/timesheet/approval-rules.ts`: `hrReview: "EXCEPTIONS_ONLY" | "EVERY_TIMESHEET"`. No exception policy has been approved yet, so `hrExceptionDailyHours` is `null` (off). Switching either on adds an HR step that any active HR employee except the submitter can decide, and it must be approved before the final review.
 
 **Other configurable rules** (same file): long working day > **10 h** recorded in a day across all projects (a warning, never an automatic rejection); a review is **overdue** after **2 working days** — a *proposed default*, not an approved deadline; reason for changes ≥ 10 characters; 20 rows per inbox page.
@@ -42,18 +50,18 @@ Authority comes from records, not job titles: PM = `Project.managerId`, Departme
 | 01 Approvals inbox | Sidebar **Time approvals** (`/approvals`) for reviewers only, badge = weeks waiting on you. Tabs *Waiting on me / Waiting on others / Done*, search, project, week, status, sort, clear filters, pages, bulk approval. |
 | 02 PM review | `/approvals/<id>`: their project's entries in full (date, times, duration, title, description, source, edited/sent-back/corrected flags); other work as **daily totals only**; days over 10 h highlighted; approve per project or all; request changes; their decisions and history. |
 | 03 Department Head review | Same page, full view: project breakdown with PMs, statuses, approved hours and share of the week; internal hours; daily distribution; the week against My timesheet's existing 40 h target. Final approval is disabled (with the reason) until the steps before it are approved. Planned hours are not shown: no allocation data exists yet. |
-| 04 Employee progress | My timesheet, inside each submitted week: parallel project reviews, final review, who must act next, decisions with time and feedback. `?week=YYYY-MM-DD` opens a week (used by notifications). |
+| 04 Employee progress | My timesheet: *Submit timesheet* asks first, then the page shows **Submitted** (or **Approved**) with **Recall** beside it while no reviewer has acted. Inside each submitted week: parallel project reviews, final review, who must act next, decisions with time and feedback. `?week=YYYY-MM-DD` opens a week (used by notifications). |
 | 05 Changes and resubmission | Reviewer picks the entries and gives a reason. Only those entries unlock (*Changes requested* panel: change or remove, previous vs now). Resubmitting reopens only the reviews whose entries changed; the final review runs again after them. |
 | 06 History | On the review page and in My timesheet: actor, role at the time, time, scope, action, previous → new status, comment. PMs see only events for their projects. |
 
-Notifications reuse the app's existing in-app store (`CalendarNotification`, shown in the Calendar bell and list) with five new types and a `linkPath` so a click opens the review or the week. No email.
+Notifications reuse the app's existing in-app store (`CalendarNotification`, shown in the Calendar bell and list) with six new types and a `linkPath` so a click opens the review or the week. No email. `TIMESHEET_RECALLED` opens the inbox (`/approvals`), because the review page can't be opened while a week is a draft. For the same reason, the reviewers' older *Timesheet to review* notification for a recalled week opens a page that says not found, until the week is submitted again.
 
 ## Architecture
 
 - `lib/timesheet/approval-rules.ts` — every business rule and label.
 - `lib/timesheet/approval-routing.ts` — who reviews what (pure).
 - `lib/timesheet/approval-status.ts` — derived statuses (draft, pending project review, partially approved, changes requested, resubmitted, pending Department Head / senior review, pending HR exception review, routing issue, approved and locked), warnings, overdue, scope fingerprints (pure).
-- `server/timesheet-approvals/workflow.ts` — all writes: submit, approve, request changes, correct/remove a returned entry, resubmit, re-route. Each runs in one transaction with a per-timesheet advisory lock, checks the actor's authority, self-approval, state and the submission/step **versions**, so double clicks, two reviewers at once and stale pages are refused. No Next.js imports (the demo seed reuses it).
+- `server/timesheet-approvals/workflow.ts` — all writes: submit, recall, approve, request changes, correct/remove a returned entry, resubmit, re-route. Each runs in one transaction with a per-timesheet advisory lock, checks the actor's authority, self-approval, state and the submission/step **versions**, so double clicks, two reviewers at once and stale pages are refused. No Next.js imports (the demo seed reuses it).
 - `server/timesheet-approvals/queries.ts` — inbox, review page and employee progress. Privacy is applied here: other projects' names, clients and descriptions never reach a PM's browser.
 - Server Actions: `app/(app)/approvals/actions.ts`, `app/(app)/timesheet/actions.ts` (validate input, then call the workflow).
 - Add time now has a **Project** field (the employee's active projects, or *Internal work*). Existing entries without a project count as internal work.
@@ -67,6 +75,10 @@ new tables `TimesheetReview` (one row per week and scope, unique `(timesheetId, 
 `TimesheetSeniorReviewer` (who reviews a Department Head's week);
 `Timesheet.submissionVersion INT NOT NULL DEFAULT 0`; `CalendarNotification.linkPath VARCHAR(300) NULL`;
 five new `CalendarNotificationType` values. Nothing is dropped or rewritten.
+
+`prisma/migrations/20261221130000_add_timesheet_recalled` adds one more
+`CalendarNotificationType` value, `TIMESHEET_RECALLED`. Apply it before using
+Recall: without it the reviewers' notification, and so the recall, fails.
 
 Apply it to **your own** development database only:
 
@@ -100,8 +112,8 @@ It adds weeks only where an employee has none, never touches existing timesheets
 
 ## Tests
 
-- `tests/unit/timesheet-approval-rules.test.ts` — the 11 rules, self-approval, missing reviewers, HR modes, statuses, partial approval, long days, overdue, bulk rules, fingerprints.
-- `tests/unit/timesheet-approval-workflow.db.test.ts` — against a real, isolated, migrated database: duplicate submissions, double/stale/unauthorized approvals, final-review gating, privacy of other projects, entry-level corrections, resubmission keeping unchanged approvals, moving time between projects, rule 8, bulk re-checks. Skipped unless `APPROVAL_TEST_DATABASE_URL` is set (`npx prisma dev` gives a local one).
+- `tests/unit/timesheet-approval-rules.test.ts` — the 11 rules, self-approval, missing reviewers, HR modes, statuses, partial approval, when a week can be recalled, long days, overdue, bulk rules, fingerprints.
+- `tests/unit/timesheet-approval-workflow.db.test.ts` — against a real, isolated, migrated database: duplicate submissions, double/stale/unauthorized approvals, final-review gating, privacy of other projects, entry-level corrections, resubmission keeping unchanged approvals, recalling and submitting again, a recall and an approval at the same moment, moving time between projects, rule 8, bulk re-checks. Skipped unless `APPROVAL_TEST_DATABASE_URL` is set (`npx prisma dev` gives a local one).
 
 ## Known limitations and assumptions
 

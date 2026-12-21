@@ -391,6 +391,7 @@ export async function loadTimesheetGrid(
       weekStart,
       timesheetId: timesheet?.id ?? null,
       submissionVersion: timesheet?.submissionVersion ?? 0,
+      canRecall: approval?.canRecall ?? false,
       mode,
       chip,
       sub,

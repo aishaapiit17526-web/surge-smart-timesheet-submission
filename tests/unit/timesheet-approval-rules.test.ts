@@ -10,6 +10,7 @@ import {
 } from "@/lib/timesheet/approval-routing";
 import {
   blocksBulkApproval,
+  canRecall,
   canonicalEntries,
   dailyRecordedHours,
   deriveWorkflowStatus,
@@ -18,6 +19,7 @@ import {
   finalStatusFor,
   isFullyApproved,
   isOverdue,
+  isResubmitted,
   longDays,
   workingDaysBetween,
   type StepState,
@@ -255,7 +257,7 @@ describe("workflow status and the final review", () => {
   it("the final review waits for every project review", () => {
     const steps = [step("a", "PROJECT", "APPROVED"), step("b", "PROJECT", "PENDING"), step("f", "FINAL", "WAITING", "head")];
     expect(finalStatusFor(steps)).toBe("WAITING");
-    expect(deriveWorkflowStatus({ status: "SUBMITTED", submissionVersion: 1, steps })).toBe("PARTIALLY_APPROVED");
+    expect(deriveWorkflowStatus({ status: "SUBMITTED", submissionVersion: 1, hasReturns: false, steps })).toBe("PARTIALLY_APPROVED");
     steps[1].status = "APPROVED";
     expect(finalStatusFor(steps)).toBe("PENDING");
   });
@@ -273,20 +275,20 @@ describe("workflow status and the final review", () => {
       step("c", "PROJECT", "PENDING"),
       step("f", "FINAL", "WAITING", "head"),
     ];
-    expect(deriveWorkflowStatus({ status: "SUBMITTED", submissionVersion: 1, steps })).toBe("CHANGES_REQUESTED");
+    expect(deriveWorkflowStatus({ status: "SUBMITTED", submissionVersion: 1, hasReturns: true, steps })).toBe("CHANGES_REQUESTED");
     expect(steps[0].status).toBe("APPROVED");
     expect(finalStatusFor(steps)).toBe("WAITING");
     expect(isFullyApproved(steps)).toBe(false);
   });
 
   it("names every workflow state", () => {
-    const s = (status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED", steps: StepState[], v = 1) =>
-      deriveWorkflowStatus({ status, submissionVersion: v, steps });
+    const s = (status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED", steps: StepState[], v = 1, hasReturns = false) =>
+      deriveWorkflowStatus({ status, submissionVersion: v, hasReturns, steps });
     expect(s("DRAFT", [])).toBe("DRAFT");
     expect(s("SUBMITTED", [])).toBe("NOT_ROUTED");
     expect(s("SUBMITTED", [step("a", "PROJECT", "PENDING")])).toBe("PENDING_PROJECT_REVIEW");
     expect(s("SUBMITTED", [step("i", "INTERNAL", "PENDING")])).toBe("PENDING_REVIEW");
-    expect(s("SUBMITTED", [step("a", "PROJECT", "PENDING")], 2)).toBe("RESUBMITTED");
+    expect(s("SUBMITTED", [step("a", "PROJECT", "PENDING")], 2, true)).toBe("RESUBMITTED");
     expect(s("SUBMITTED", [step("a", "PROJECT", "APPROVED"), step("f", "FINAL", "PENDING", "head")])).toBe("PENDING_FINAL_REVIEW");
     expect(s("SUBMITTED", [step("a", "PROJECT", "APPROVED"), step("h", "EXCEPTION", "PENDING", null)])).toBe("PENDING_EXCEPTION_REVIEW");
     expect(s("SUBMITTED", [step("a", "PROJECT", "PENDING", null, { issue: "No PM" })])).toBe("ROUTING_ISSUE");
@@ -294,9 +296,68 @@ describe("workflow status and the final review", () => {
     expect(s("REJECTED", [])).toBe("SENT_BACK");
   });
 
+  it("a week recalled and submitted again isn't \"Resubmitted\": nobody asked for changes", () => {
+    const steps = [step("a", "PROJECT", "PENDING")];
+    expect(isResubmitted({ submissionVersion: 2, hasReturns: false })).toBe(false);
+    expect(deriveWorkflowStatus({ status: "SUBMITTED", submissionVersion: 2, hasReturns: false, steps })).toBe("PENDING_PROJECT_REVIEW");
+    expect(isResubmitted({ submissionVersion: 2, hasReturns: true })).toBe(true);
+    // Changes requested, not submitted again yet
+    expect(isResubmitted({ submissionVersion: 1, hasReturns: true })).toBe(false);
+  });
+
   it("superseded steps don't count", () => {
     const steps = [step("a", "PROJECT", "APPROVED"), step("b", "PROJECT", "SUPERSEDED")];
     expect(isFullyApproved(steps)).toBe(true);
+  });
+});
+
+describe("recall", () => {
+  type Week = Parameters<typeof canRecall>[0];
+  const at = new Date("2026-12-14T06:00:00Z");
+  const waiting: Week["steps"] = [
+    { status: "PENDING", decidedAt: null },
+    { status: "PENDING", decidedAt: null },
+    { status: "WAITING", decidedAt: null },
+  ];
+  const week = (overrides: Partial<Week> = {}): Week => ({
+    status: "SUBMITTED",
+    steps: waiting,
+    hasReturns: false,
+    submittedFrom: "DRAFT",
+    ...overrides,
+  });
+
+  it("is allowed while no reviewer has acted", () => {
+    expect(canRecall(week())).toBe(true);
+    // Submitted before submissions were written to the history
+    expect(canRecall(week({ steps: [], submittedFrom: null }))).toBe(true);
+  });
+
+  it("is allowed again after a recall and a second submission", () => {
+    // The first round's step for a project that left the week since
+    expect(canRecall(week({ steps: [...waiting, { status: "SUPERSEDED", decidedAt: null }] }))).toBe(true);
+  });
+
+  it("is refused after one of several reviewers approves", () => {
+    expect(canRecall(week({ steps: [{ status: "APPROVED", decidedAt: at }, ...waiting] }))).toBe(false);
+    // Also when that approval was superseded later
+    expect(canRecall(week({ steps: [{ status: "SUPERSEDED", decidedAt: at }, ...waiting] }))).toBe(false);
+  });
+
+  it("is refused after a change request, and after the corrections are resubmitted", () => {
+    expect(canRecall(week({ steps: [{ status: "CHANGES_REQUESTED", decidedAt: at }, ...waiting], hasReturns: true }))).toBe(false);
+    // Resubmitting opens every step again, but the returned entries stay on record
+    expect(canRecall(week({ hasReturns: true }))).toBe(false);
+  });
+
+  it("is refused when the whole week was sent back before it was submitted", () => {
+    expect(canRecall(week({ submittedFrom: "REJECTED" }))).toBe(false);
+  });
+
+  it("is refused when the week is approved, sent back or a draft", () => {
+    for (const status of ["APPROVED", "REJECTED", "DRAFT"] as const) {
+      expect(canRecall(week({ status }))).toBe(false);
+    }
   });
 });
 
