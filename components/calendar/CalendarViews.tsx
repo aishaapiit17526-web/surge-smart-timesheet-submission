@@ -26,52 +26,83 @@ function label(item: Item) {
   return `${who}${item.busy ? "Busy" : item.title}, ${time}${item.scopeName ? `, ${item.scopeName}` : ""}${status}`;
 }
 
+/** Title lines a timed block can show, and whether its time fits on its own row. */
+export function blockLayout(heightPx: number): {
+  lines: 1 | 2;
+  stacked: boolean;
+  tight: boolean;
+} {
+  // 15px per title line, 13px time row, 8px padding (4px when tight), 2px border.
+  if (heightPx - 10 >= 2 * 15 + 1 + 13)
+    return { lines: 2, stacked: true, tight: false };
+  if (heightPx - 10 >= 30) return { lines: 2, stacked: false, tight: false };
+  if (heightPx - 6 >= 30) return { lines: 2, stacked: false, tight: true };
+  return { lines: 1, stacked: false, tight: heightPx < 30 };
+}
+
 export function EventButton({
   item,
   onOpen,
   compact,
+  lines,
+  stacked,
+  tight,
   style,
 }: {
   item: Item;
   onOpen: (item: Item) => void;
+  /** Chip without a time row (month cells, team rows, all-day row). */
   compact?: boolean;
+  /** Title lines before truncating; default 2. */
+  lines?: 1 | 2;
+  /** Start – end time on its own row below the title. */
+  stacked?: boolean;
+  /** Less padding, for very short blocks. */
+  tight?: boolean;
   style?: React.CSSProperties;
 }) {
   const start = new Date(item.start);
   const cat = item.busy ? "BUSY" : (item.category ?? "BUSY");
-  const time = item.allDay ? "" : formatColomboTime(start);
+  const startTime = item.allDay ? "" : formatColomboTime(start);
+  const title = item.busy ? "Busy" : item.title;
+  const full = label(item);
+  const showRow = !compact && stacked !== false && !item.allDay;
+  const cls = ["sc-ev", compact && "sc-compact", tight && "sc-tight"]
+    .filter(Boolean)
+    .join(" ");
   return (
     <button
       type="button"
-      className={compact ? "sc-ev sc-compact" : "sc-ev"}
+      className={cls}
       data-cat={cat}
       data-status={item.myStatus}
-      style={style}
-      aria-label={label(item)}
-      title={label(item)}
+      style={
+        {
+          ...style,
+          "--sc-lines": lines ?? 2,
+        } as React.CSSProperties
+      }
+      aria-label={full}
+      title={full}
       disabled={item.busy}
       onClick={() => !item.busy && onOpen(item)}
     >
-      {compact ? (
-        <>
-          {time && <small>{time}</small>}
-          <b>{item.busy ? "Busy" : item.title}</b>
-        </>
-      ) : (
-        <>
-          <b>
-            {item.busy ? "Busy" : item.title}
-            {item.scopeName && !item.busy ? ` · ${item.scopeName}` : ""}
-          </b>
-          {!item.allDay && (
-            <small>
-              {formatColomboTime(start)} –{" "}
-              {formatColomboTime(new Date(item.end))}
-            </small>
-          )}
-          {item.myStatus === "PENDING" && <small>Awaiting your response</small>}
-          {item.myStatus === "DECLINED" && <small>Declined</small>}
-        </>
+      <span className="sc-ev-title">
+        {!showRow && startTime && (
+          <span className="sc-ev-time">{startTime}</span>
+        )}
+        {title}
+      </span>
+      {showRow && (
+        <span className="sc-ev-time">
+          {startTime} – {formatColomboTime(new Date(item.end))}
+        </span>
+      )}
+      {!compact && item.myStatus === "PENDING" && (
+        <small className="sc-ev-sub">Awaiting your response</small>
+      )}
+      {!compact && item.myStatus === "DECLINED" && (
+        <small className="sc-ev-sub">Declined</small>
       )}
     </button>
   );
@@ -197,15 +228,16 @@ export function TimeGrid({
                   const minutes =
                     (new Date(item.end).getTime() - start.getTime()) / 60_000;
                   const top = (colomboMinutesOfDay(start) / 60) * HOUR_PX;
+                  const height = Math.max((minutes / 60) * HOUR_PX - 2, 22);
                   return (
                     <EventButton
                       key={item.id ?? `b${n}`}
                       item={item}
                       onOpen={onOpen}
-                      compact={minutes < 45}
+                      {...blockLayout(height)}
                       style={{
                         top: top + 1,
-                        height: Math.max((minutes / 60) * HOUR_PX - 2, 22),
+                        height,
                         left: `calc(${(100 / cols) * col}% + 3px)`,
                         width: `calc(${100 / cols}% - 6px)`,
                       }}

@@ -10,6 +10,7 @@ import {
   MonthGrid,
   TeamGrid,
   TimeGrid,
+  blockLayout,
 } from "@/components/calendar/CalendarViews";
 import { CommitmentForm } from "@/components/calendar/CommitmentForm";
 import type { Item, Scopes } from "@/components/calendar/api";
@@ -68,9 +69,21 @@ describe("calendar views render", () => {
         ],
       }),
     );
-    expect(html).toContain("Sprint review · EduTrack");
+    // The chip shows the title alone; the project name stays in the tooltip,
+    // the accessible name and the details dialog.
+    expect(html).not.toContain("Sprint review · EduTrack");
+    expect(html).toContain('title="Sprint review, 14:00 – 15:00, EduTrack"');
+    expect(html).toContain(
+      'aria-label="Sprint review, 14:00 – 15:00, EduTrack"',
+    );
     expect(html).toContain('data-cat="PERSONAL"');
-    expect(html).toContain("sc-compact"); // short items use the readable one-line layout
+    // 90 minutes: two title lines with the time on its own row
+    expect(html).toContain(
+      '<span class="sc-ev-title">Study time</span><span class="sc-ev-time">13:00 – 14:30</span>',
+    );
+    // 15 minutes: same chip, one line, start time first, less padding
+    expect(html).toContain('class="sc-ev sc-tight"');
+    expect(html).toContain('<span class="sc-ev-time">10:00</span>Stand-up');
     expect(html).toContain('data-status="PENDING"');
     expect(html).toContain("sc-now");
     expect(html).toContain('aria-current="date"');
@@ -162,5 +175,15 @@ describe("commitment form renders", () => {
     expect(html).not.toContain(">Company<");
     expect(html).toContain("1 hour before");
     expect(html).not.toContain("Add to calendars of"); // personal: no participants
+  });
+});
+
+describe("event chip layout", () => {
+  it("fits title lines to the block height", () => {
+    expect(blockLayout(22)).toEqual({ lines: 1, stacked: false, tight: true }); // 15 min
+    expect(blockLayout(24)).toEqual({ lines: 1, stacked: false, tight: true }); // 30 min
+    expect(blockLayout(37)).toEqual({ lines: 2, stacked: false, tight: true }); // 45 min
+    expect(blockLayout(50)).toEqual({ lines: 2, stacked: false, tight: false }); // 60 min
+    expect(blockLayout(76)).toEqual({ lines: 2, stacked: true, tight: false }); // 90 min
   });
 });
