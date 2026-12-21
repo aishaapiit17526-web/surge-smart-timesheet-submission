@@ -37,6 +37,7 @@ const SOURCE_NAMES: Record<EntrySource, string> = {
   JIRA: "Jira",
   GITHUB: "GitHub",
   OUTLOOK: "Outlook",
+  CALENDAR: "your calendar",
 };
 
 /** The "Add to time report" form: date, start and end time, title and note. */

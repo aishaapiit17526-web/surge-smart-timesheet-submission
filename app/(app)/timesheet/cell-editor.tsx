@@ -15,8 +15,14 @@ import {
   type GridCell,
   type RowRef,
 } from "@/lib/timesheet/grid";
+import {
+  minutesToHours,
+  type CalendarItem,
+  type CellReview,
+} from "@/lib/timesheet/calendar-autofill";
 import type { CommitSuggestion } from "@/lib/connectors/github-shared";
-import { getCommitSuggestions, saveCell } from "./actions";
+import { decideActivity, getCommitSuggestions, reviewCell, saveCell } from "./actions";
+import { ActivityList, ReviewButtons } from "./activity-list";
 
 /**
  * The small form that opens next to a cell when it is clicked: the hours in
@@ -26,6 +32,8 @@ import { getCommitSuggestions, saveCell } from "./actions";
 export function CellEditor({
   weekStart,
   cell,
+  activities,
+  review,
   rowRef,
   dayLabel,
   taskLabel,
@@ -38,6 +46,10 @@ export function CellEditor({
 }: {
   weekStart: string;
   cell: GridCell;
+  /** The person's calendar activities that belong to this cell */
+  activities: CalendarItem[];
+  /** The calendar changed under the hours the person entered */
+  review: CellReview | null;
   rowRef: RowRef | null;
   /** e.g. "Thu 10 Dec" */
   dayLabel: string;
@@ -148,6 +160,41 @@ export function CellEditor({
     setError(null);
   }
 
+  function addActivityNote(item: CalendarItem) {
+    const part = Math.min(
+      minutesToHours(item.countedMinutes) || HOUR_STEP,
+      unexplained > 0 ? unexplained : HOUR_STEP,
+    );
+    setNotes([...notes, { hours: part, text: item.title }]);
+    setError(null);
+  }
+
+  /** Changes what the calendar counts here, then closes to show the result */
+  function changeCalendar(change: () => ReturnType<typeof decideActivity>) {
+    startSaving(async () => {
+      const result = await change();
+      if (result.ok) onClose();
+      else setError(result.error);
+    });
+  }
+
+  function decide(item: CalendarItem, choice: "include" | "remove" | "notAttended") {
+    changeCalendar(() => decideActivity({ weekStart, commitmentId: item.id, choice }));
+  }
+
+  // The hours from the calendar, when the person changed them
+  const calendarNow = review?.calendar ?? cell.calendar?.hours ?? 0;
+  const canRestore =
+    !!cell.calendar?.edited && calendarNow > 0 && calendarNow !== cell.hours && !review;
+  // Titles to suggest as notes: only what is counted on this very cell
+  const titles = [
+    ...new Map(
+      activities
+        .filter((item) => item.state === "counted" && item.id !== "")
+        .map((item) => [item.title.trim(), item]),
+    ).values(),
+  ];
+
   function changeNote(index: number, next: Partial<CellNote>) {
     setNotes(notes.map((note, i) => (i === index ? { ...note, ...next } : note)));
     setError(null);
@@ -192,7 +239,7 @@ export function CellEditor({
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className={`popover-surface motion-safe:animate-popover-in max-desktop:fixed max-desktop:inset-x-3 max-desktop:bottom-3 max-desktop:max-h-[80vh] max-desktop:overflow-y-auto desktop:absolute desktop:top-[calc(100%+10px)] desktop:w-[340px] z-50 rounded-[18px] px-[18px] pt-4 pb-[18px] text-left font-normal outline-none ${
+      className={`popover-surface motion-safe:animate-popover-in max-desktop:fixed max-desktop:inset-x-3 max-desktop:bottom-3 max-desktop:max-h-[80vh] max-desktop:overflow-y-auto desktop:absolute desktop:top-[calc(100%+10px)] desktop:w-[340px] desktop:max-h-[min(640px,80vh)] desktop:overflow-y-auto z-50 rounded-[18px] px-[18px] pt-4 pb-[18px] text-left font-normal outline-none ${
         alignRight ? "desktop:right-0 origin-top-right" : "desktop:left-0 origin-top-left"
       }`}
     >
@@ -226,6 +273,7 @@ export function CellEditor({
             {formatDuration(cell.hours)}
           </p>
           <NotesList notes={cell.notes} />
+          <ActivityList items={activities} disabled onDecide={null} className="mt-3" />
           <p className="text-sub m-0 mt-3 text-[11.5px]">{footnote}</p>
         </>
       ) : (
@@ -291,6 +339,48 @@ export function CellEditor({
             ))}
           </div>
 
+          {review && rowRef && (
+            <div className="bg-danger-bg text-ink mt-3 rounded-xl px-3 py-2.5 text-xs">
+              <p className="m-0">
+                {review.manual && review.before === 0
+                  ? `Your calendar has ${formatDuration(review.calendar)} here too. You entered ${formatDuration(review.hours)}, so nothing was added.`
+                  : `The calendar changed from ${formatDuration(review.before)} to ${formatDuration(review.calendar)}. Your ${formatDuration(review.hours)} was kept.`}
+              </p>
+              <ReviewButtons
+                weekStart={weekStart}
+                review={review}
+                disabled={saving}
+                run={changeCalendar}
+              />
+            </div>
+          )}
+          <ActivityList
+            items={activities}
+            disabled={saving}
+            onDecide={decide}
+            className="mt-3.5"
+          />
+          {canRestore && rowRef && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() =>
+                changeCalendar(() =>
+                  reviewCell({
+                    weekStart,
+                    date: cell.date,
+                    row: rowRef,
+                    choice: "restore",
+                    calendar: calendarNow,
+                  }),
+                )
+              }
+              className={`${smallButton} mt-2`}
+            >
+              Use the calendar&apos;s {formatDuration(calendarNow)} again
+            </button>
+          )}
+
           <p className="text-sub m-0 mt-3.5 mb-1 text-xs">Notes on these hours</p>
           <ul className="m-0 flex list-none flex-col p-0">
             {notes.map((note, index) => (
@@ -340,6 +430,35 @@ export function CellEditor({
           >
             + Add a note for {notes.length ? "another" : "all or"} part of the hours
           </button>
+          {titles.length > 0 && (
+            <div className="mt-3">
+              <p className="text-sub m-0 mb-1.5 text-xs">From your calendar that day</p>
+              <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                {titles.map((item) => {
+                  const added = notes.some((note) => note.text.trim() === item.title.trim());
+                  return (
+                    <li key={item.key} className="max-w-full">
+                      <button
+                        type="button"
+                        disabled={added || !(hours > 0)}
+                        onClick={() => addActivityNote(item)}
+                        aria-label={
+                          added ? `${item.title}, already a note` : `Add ${item.title} as a note`
+                        }
+                        className={`${smallButton} inline-flex max-w-full items-center gap-1.5`}
+                      >
+                        <span aria-hidden="true">{added ? "✓" : "+"}</span>
+                        <span className="truncate">{item.title}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-sub m-0 mt-1.5 text-[11.5px]">
+                A title you add as a note is seen by your reviewers.
+              </p>
+            </div>
+          )}
           {commits && commits.length > 0 && (
             <div className="mt-3">
               <p className="text-sub m-0 mb-1 text-xs">

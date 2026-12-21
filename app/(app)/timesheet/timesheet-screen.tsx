@@ -12,7 +12,7 @@ import {
 import { CalendarIcon, TickIcon } from "@/components/layout/icons";
 import { TimesheetAlerts } from "@/components/layout/timesheet-alerts";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
-import { isAddable, type CalendarItem } from "@/lib/timesheet/calendar-suggestions";
+import { openQuestions, type CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
 import { previewCopy } from "@/lib/timesheet/copy-week";
 import {
   STANDARD_WEEK_HOURS,
@@ -32,11 +32,13 @@ import {
 import {
   addWeekTask,
   copyWeek,
+  openWeek as openWeekOnServer,
   recallWeek,
   resubmitTimesheet,
   submitTimesheet,
 } from "./actions";
 import { CalendarPane } from "./calendar-pane";
+import { CalendarSummary } from "./calendar-summary";
 import { CopyBar, CopyLastWeekButton, useCopyLastWeek } from "./copy-last-week";
 import { HoursGrid } from "./hours-grid";
 import { SubmitQuestion } from "./submit-question";
@@ -47,8 +49,9 @@ import { WeekToast, type WeekToastContent } from "./week-toast";
  * My timesheet: one week at a time as a grid of tasks and days. The date
  * bar at the top moves between weeks. Saving goes through the Server
  * Actions in actions.ts, which then reload `weeks` from the server.
- * The calendar button opens the person's calendar for the same week beside
- * the grid (below 1200px wide, over it), to add meetings to the timesheet.
+ * Weeks that can still be changed are filled in from the person's calendar;
+ * the calendar button opens it beside the grid (below 1200px wide, over it),
+ * to see what was counted and correct it.
  */
 export function TimesheetScreen({
   currentWeekStart,
@@ -68,7 +71,7 @@ export function TimesheetScreen({
   /** Tasks on the person's projects that can be added as rows */
   taskOptions: TaskOption[];
   /** The person's calendar per week, or null if it couldn't be loaded */
-  calendar: Record<string, CalendarItem[]> | null;
+  calendar: Record<string, CalendarWeekView> | null;
   /** The week to show first */
   openWeek: string;
   /** How bringing in the person's Jira tasks went */
@@ -92,9 +95,8 @@ export function TimesheetScreen({
   // The week whose button was used, until focus has moved on from it
   const moveFocusFor = useRef<string | null>(null);
 
-  // The calendar beside the grid, and the meetings picked in it
+  // The calendar beside the grid, and the activity looked at in it
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
   const [focusedItem, setFocusedItem] = useState<string | null>(null);
   const calendarId = useId();
   const calendarButton = useRef<HTMLButtonElement>(null);
@@ -161,36 +163,33 @@ export function TimesheetScreen({
     [setTicks],
   );
 
-  const calendarItems = calendar ? (calendar[week.weekStart] ?? []) : null;
+  const calendarView = calendar?.[week.weekStart] ?? null;
   const calendarLocked = calendarLockedReason(week);
-  const selectedMeetings = calendarLocked === null ? picked : [];
-  const readyCount =
-    calendarLocked === null
-      ? (calendarItems ?? []).filter((item) => item.state === "ready").length
-      : 0;
-  // Cells the picked (or looked-at) meetings go to: "<row id>|<date>"
+  const questions =
+    calendarView && calendarLocked === null ? openQuestions(calendarView) : 0;
+  // The cell of the activity being looked at: "<row id>|<date>"
   const highlight = new Set(
-    (calendarItems ?? [])
-      .filter(
-        (item) =>
-          (selectedMeetings.includes(item.id) && isAddable(item)) || item.id === focusedItem,
-      )
-      .flatMap((item) => {
-        const target = item.target;
-        if (!target) return [];
-        if (target.kind === "category") return [`cat:${target.category}|${item.date}`];
-        return target.taskId ? [`task:${target.taskId}|${item.date}`] : [];
-      }),
+    (calendarView?.items ?? []).flatMap((item) =>
+      item.key === focusedItem && item.cellKey ? [item.cellKey] : [],
+    ),
+  );
+  const toCheck = new Set(
+    calendarLocked === null ? calendarView?.reviews.map((review) => review.cellKey) : [],
   );
 
   function selectWeek(weekStart: string) {
     setSelected(weekStart);
     setMessage("");
     setToast(null);
-    setPicked([]);
     setFocusedItem(null);
     hideCopy();
     copyingWeek.current = null;
+    // Bring that week in step with the calendar; it shows meanwhile
+    if (weeks.find((item) => item.weekStart === weekStart)?.mode === "edit") {
+      startTransition(async () => {
+        await openWeekOnServer(weekStart);
+      });
+    }
   }
 
   function closeCalendar() {
@@ -217,7 +216,6 @@ export function TimesheetScreen({
       // In a transition, so it shows together with the reloaded week
       startTransition(() => {
         if (result.ok) {
-          setPicked([]);
           setFocusedItem(null);
           setToast({ kind: "submitted", weekStart: week.weekStart });
         } else setMessage(result.error);
@@ -378,8 +376,8 @@ export function TimesheetScreen({
                 aria-label={
                   calendarOpen
                     ? "Close calendar"
-                    : readyCount > 0
-                      ? `Open calendar, ${readyCount} accepted ${readyCount === 1 ? "meeting" : "meetings"} not on your timesheet`
+                    : questions > 0
+                      ? `Open calendar, ${questions} ${questions === 1 ? "thing" : "things"} to check`
                       : "Open calendar"
                 }
                 title={calendarOpen ? "Close calendar" : "Open calendar beside your timesheet"}
@@ -391,12 +389,12 @@ export function TimesheetScreen({
                 }`}
               >
                 <CalendarIcon size={21} />
-                {!calendarOpen && readyCount > 0 && (
+                {!calendarOpen && questions > 0 && (
                   <span
                     aria-hidden="true"
                     className="bg-badge-bg text-badge-text absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-semibold"
                   >
-                    {readyCount}
+                    {questions}
                   </span>
                 )}
               </button>
@@ -492,6 +490,17 @@ export function TimesheetScreen({
             )}
           </div>
 
+          {calendarView && (
+            <CalendarSummary
+              key={`calendar-${week.weekStart}`}
+              weekStart={week.weekStart}
+              view={calendarView}
+              canChange={calendarLocked === null}
+              reviewOpen={calendarOpen}
+              onReview={() => setCalendarOpen(true)}
+            />
+          )}
+
           <HoursGrid
             key={week.weekStart}
             week={week}
@@ -500,7 +509,9 @@ export function TimesheetScreen({
             today={today}
             addableTasks={addableTasks}
             jiraNote={jiraNote(jira)}
+            calendar={calendarView}
             highlight={highlight}
+            toCheck={toCheck}
             copied={
               new Set(
                 copyOpen
@@ -556,12 +567,10 @@ export function TimesheetScreen({
             key={week.weekStart}
             id={calendarId}
             weekStart={week.weekStart}
-            items={calendarItems}
+            view={calendarView}
             today={today}
             lockedReason={calendarLocked}
-            selected={selectedMeetings}
-            onSelectedChange={setPicked}
-            focusedId={focusedItem}
+            focusedKey={focusedItem}
             onFocus={setFocusedItem}
             onClose={closeCalendar}
           />
@@ -570,6 +579,11 @@ export function TimesheetScreen({
 
       <SubmitQuestion
         open={asking}
+        note={
+          week.mode === "edit" && questions > 0
+            ? `${questions} calendar ${questions === 1 ? "question is" : "questions are"} still open. Your hours are sent as they are now.`
+            : null
+        }
         onClose={closeQuestion}
         onConfirm={submit}
       />
@@ -594,19 +608,19 @@ function Spinner() {
   );
 }
 
-/** Why calendar time can't be added to a week, or null when it can */
+/** Why calendar time on a week can't be changed, or null when it can */
 function calendarLockedReason(week: GridWeek): string | null {
   switch (week.mode) {
     case "edit":
       return null;
     case "upcoming":
-      return "This week hasn't started yet. Meetings can be added once they're over.";
+      return "This week hasn't started yet. Meetings are added once they're over.";
     case "corrections":
-      return "This week is in review, so calendar time can't be added. Only the days a reviewer sent back can be changed.";
+      return "This week is in review, so your calendar doesn't change it. Only the days a reviewer sent back can be changed.";
     default:
       return week.chip === "Approved"
-        ? "This week is approved, so calendar time can't be added."
-        : "This week is submitted, so calendar time can't be added.";
+        ? "This week is approved, so your calendar doesn't change it."
+        : "This week is submitted, so your calendar doesn't change it.";
   }
 }
 

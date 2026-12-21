@@ -13,10 +13,13 @@ const LENS = { width: 360, height: 154, radius: 16, rim: 15 };
  */
 export function SubmitQuestion({
   open,
+  note,
   onClose,
   onConfirm,
 }: {
   open: boolean;
+  /** Something to know first, or null */
+  note: string | null;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -45,6 +48,7 @@ export function SubmitQuestion({
         <h2 id={titleId} className="submit-question-title font-heading">
           Are you sure you want to submit this timesheet?
         </h2>
+        {note && <p className="submit-question-note">{note}</p>}
         <div className="submit-question-answers">
           <button ref={cancel} type="button" onClick={onClose}>
             Cancel

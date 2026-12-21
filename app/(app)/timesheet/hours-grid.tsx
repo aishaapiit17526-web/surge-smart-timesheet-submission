@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarIcon, LockIcon } from "@/components/layout/icons";
 import {
   MAX_DAY_HOURS,
+  cellCalendarHours,
   formatCellHours,
   formatDuration,
   gridDayTotals,
@@ -14,6 +15,7 @@ import {
   type GridWeek,
   type TaskOption,
 } from "@/lib/timesheet/grid";
+import type { CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
 import { dateParts, weekDates, weekRangeLabel } from "@/lib/timesheet/week";
 import { CellEditor } from "./cell-editor";
 import { WeekChipLabel } from "./week-picker";
@@ -36,7 +38,9 @@ export function HoursGrid({
   today,
   addableTasks,
   jiraNote,
+  calendar,
   highlight,
+  toCheck,
   copied,
   copyButton,
   copyBar,
@@ -54,8 +58,12 @@ export function HoursGrid({
   addableTasks: TaskOption[];
   /** One line about the Jira tasks, or null */
   jiraNote: string | null;
-  /** Cells meetings picked in the calendar would go to: "<row id>|<date>" */
+  /** What the calendar says about the week, or null when it can't be read */
+  calendar: CalendarWeekView | null;
+  /** Cells of the activity looked at in the calendar: "<row id>|<date>" */
   highlight: Set<string>;
+  /** Cells whose calendar time changed under the person's own hours */
+  toCheck: Set<string>;
   /** Cells the preview fills in: "<row id>|<date>" */
   copied: Set<string>;
   /** "Copy last week" and its bar, or null */
@@ -206,23 +214,31 @@ export function HoursGrid({
                       const editable = canEdit(row, cell, day);
                       const viewable = editable || cell.hours > 0;
                       const { weekday, day: dayNumber, month } = dateParts(cell.date);
+                      const key = `${row.id}|${cell.date}`;
                       const label = `${weekday} ${dayNumber} ${month}`;
                       return (
                         <div key={cell.date} className="relative">
                           <CellButton
                             cell={cell}
                             open={isOpen}
-                            highlighted={highlight.has(`${row.id}|${cell.date}`)}
+                            highlighted={highlight.has(key)}
+                            toCheck={toCheck.has(key)}
                             willBeCopied={willBeCopied}
                             editable={editable}
                             viewable={viewable}
-                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${calendarNote(cell)}${cell.returned ? ", sent back" : ""}${willBeCopied ? ", will be copied" : ""}`}
+                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${calendarNote(cell)}${cell.calendar?.edited ? ", changed by you" : ""}${toCheck.has(key) ? ", the calendar changed" : ""}${cell.returned ? ", sent back" : ""}${willBeCopied ? ", will be copied" : ""}`}
                             onClick={() => setOpenCell(isOpen ? null : id)}
                           />
                           {isOpen && (
                             <CellEditor
                               weekStart={week.weekStart}
                               cell={cell}
+                              activities={
+                                calendar?.items.filter((item) => item.cellKey === key) ?? []
+                              }
+                              review={
+                                calendar?.reviews.find((item) => item.cellKey === key) ?? null
+                              }
                               rowRef={row.ref}
                               dayLabel={label}
                               taskLabel={row.key ? `${row.key} · ${row.title}` : row.title}
@@ -284,17 +300,12 @@ export function HoursGrid({
   );
 }
 
-/** Hours in a cell that came from the calendar */
-function calendarHours(cell: GridCell): number {
-  return cell.notes
-    .filter((note) => note.commitmentId)
-    .reduce((sum, note) => sum + note.hours, 0);
-}
-
 /** ", including 1 h from your calendar", or "" */
 function calendarNote(cell: GridCell): string {
-  const hours = calendarHours(cell);
-  return hours > 0 ? `, including ${formatDuration(hours)} from your calendar` : "";
+  const hours = cellCalendarHours(cell);
+  if (hours === 0) return "";
+  if (hours === cell.hours) return ", from your calendar";
+  return `, including ${formatDuration(hours)} from your calendar`;
 }
 
 /** Why nothing in the grid can be changed: black, white in the dark theme */
@@ -311,6 +322,7 @@ function CellButton({
   cell,
   open,
   highlighted,
+  toCheck,
   willBeCopied,
   editable,
   viewable,
@@ -319,8 +331,10 @@ function CellButton({
 }: {
   cell: GridCell;
   open: boolean;
-  /** A meeting picked in the calendar goes here */
+  /** The activity looked at in the calendar goes here */
   highlighted: boolean;
+  /** The calendar changed under the person's own hours */
+  toCheck: boolean;
   /** The preview of a copy fills this cell: not saved yet, so not a button */
   willBeCopied: boolean;
   editable: boolean;
@@ -329,7 +343,7 @@ function CellButton({
   onClick: () => void;
 }) {
   const empty = cell.hours === 0;
-  const fromCalendar = calendarHours(cell) > 0;
+  const fromCalendar = cellCalendarHours(cell) > 0 || !!cell.calendar;
   const base = `focus-ring relative h-[46px] w-full rounded-xl text-[15px] font-semibold ${
     highlighted ? "ring-ink ring-2 ring-offset-2 ring-offset-transparent" : ""
   }`;
@@ -345,7 +359,7 @@ function CellButton({
     </span>
   );
   const tooltip = fromCalendar
-    ? `${formatDuration(cell.hours)}${calendarNote(cell)}`
+    ? `${formatDuration(cell.hours)}${calendarNote(cell)}${cell.calendar?.edited ? ", changed by you" : ""}`
     : undefined;
 
   if (willBeCopied) {
@@ -393,6 +407,14 @@ function CellButton({
       className={`${base} ${look}`}
     >
       {empty ? "+" : hoursText}
+      {toCheck && (
+        <span
+          aria-hidden="true"
+          className="bg-badge-bg text-badge-text absolute -top-1.5 -left-1.5 grid size-[18px] place-items-center rounded-full text-[11px] font-bold"
+        >
+          !
+        </span>
+      )}
       {cell.notes.some((note) => !note.commitmentId) && (
         <span
           aria-hidden="true"
