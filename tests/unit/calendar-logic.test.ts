@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONFLICT_ERROR_CODE,
+  conflictHeadline,
   findConflicts,
   hasDuplicateParticipants,
+  overrideAuditDetails,
+  parseAllowConflicts,
   type Reservation,
 } from "../../lib/calendar/conflicts";
 import {
@@ -84,7 +88,7 @@ describe("calendar time", () => {
   });
 });
 
-describe("strict conflicts", () => {
+describe("conflicts", () => {
   const existing = [
     reservation({
       start: at("2026-12-17", "10:00"),
@@ -128,7 +132,21 @@ describe("strict conflicts", () => {
     expect(findConflicts(candidate("10:00", "11:00"), cancelled)).toEqual([]);
   });
 
-  it("rejects a group booking when any one participant collides", () => {
+  it("reports every colliding participant of a group booking", () => {
+    const two = [
+      ...existing,
+      reservation({
+        employeeId: "e3",
+        commitmentId: "c9",
+        start: at("2026-12-17", "09:30"),
+        end: at("2026-12-17", "10:15"),
+      }),
+    ];
+    const found = findConflicts(candidate("10:00", "10:30", ["e1", "e3"]), two);
+    expect(found.map((c) => c.employeeId).sort()).toEqual(["e1", "e3"]);
+  });
+
+  it("flags a group booking when any one participant collides", () => {
     expect(
       findConflicts(candidate("10:00", "10:30", ["e2", "e1", "e3"]), existing),
     ).toHaveLength(1);
@@ -265,5 +283,63 @@ describe("reminder choices", () => {
       "3 hours before",
       "1 day before",
     ]);
+  });
+});
+
+describe("conflict warnings and overrides", () => {
+  it("uses one stable error code", () => {
+    expect(CONFLICT_ERROR_CODE).toBe("booking_conflict");
+  });
+
+  it("accepts only a real boolean allowConflicts", () => {
+    expect(parseAllowConflicts(undefined)).toEqual({ ok: true, value: false });
+    expect(parseAllowConflicts(false)).toEqual({ ok: true, value: false });
+    expect(parseAllowConflicts(true)).toEqual({ ok: true, value: true });
+    for (const bad of ["true", "yes", 1, 0, null, {}, [true]])
+      expect(parseAllowConflicts(bad)).toEqual({ ok: false });
+  });
+
+  it("words the warning for one person, yourself or several people", () => {
+    const c = (employeeId: string, employeeName: string) => ({
+      employeeId,
+      employeeName,
+    });
+    expect(conflictHeadline([c("k", "Kamal Perera")])).toBe(
+      "Kamal Perera is busy at this time.",
+    );
+    // the same person twice is still one person
+    expect(
+      conflictHeadline([c("k", "Kamal Perera"), c("k", "Kamal Perera")]),
+    ).toBe("Kamal Perera is busy at this time.");
+    expect(conflictHeadline([c("me", "You")])).toBe(
+      "You are busy at this time.",
+    );
+    expect(conflictHeadline([c("k", "Kamal"), c("n", "Nimesha")])).toBe(
+      "2 people are busy at this time.",
+    );
+  });
+
+  it("audits who was busy and when, without titles", () => {
+    const details = overrideAuditDetails([
+      {
+        employeeId: "k",
+        employeeName: "Kamal",
+        start: "2026-12-22T04:30:00.000Z",
+        end: "2026-12-22T05:30:00.000Z",
+        label: "Private appointment",
+      } as never,
+    ]);
+    expect(details).toEqual({
+      conflictCount: 1,
+      conflicts: [
+        {
+          employeeId: "k",
+          start: "2026-12-22T04:30:00.000Z",
+          end: "2026-12-22T05:30:00.000Z",
+        },
+      ],
+    });
+    expect(JSON.stringify(details)).not.toContain("Private");
+    expect(JSON.stringify(details)).not.toContain("Kamal");
   });
 });

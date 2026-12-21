@@ -986,6 +986,19 @@
   margin: 8px 0 0;
   padding-left: 18px;
 }
+/* Booking conflict: a warning the organiser can book over */
+.sc-alert.sc-warn {
+  border-color: var(--sc-company-bd);
+  background: var(--sc-company-bg);
+  color: var(--sc-company-fg);
+}
+.sc-warn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
 .sc-note {
   font-size: 13px;
   color: var(--sc-muted);

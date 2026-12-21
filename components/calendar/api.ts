@@ -111,6 +111,8 @@ export class ApiError extends Error {
     message: string,
     public fieldErrors: Record<string, string> = {},
     public conflicts: Conflict[] = [],
+    /** Booking conflict on create/reschedule that the caller may book over */
+    public canOverride = false,
   ) {
     super(message);
   }
@@ -135,6 +137,7 @@ export async function api<T>(
       data.message ?? "Something went wrong.",
       data.fieldErrors,
       data.conflicts,
+      data.canOverride === true,
     );
   }
   return data as T;
