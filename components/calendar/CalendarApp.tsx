@@ -50,8 +50,12 @@ const MONTHS = [
   "December",
 ];
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
+// The single-day view is labelled "Today": choosing it always opens today's
+// date (also when already in that view), so no separate Today button is needed.
+// Known edge case: after moving to another date with the arrows or the date
+// picker, the tab still reads "Today" while showing that other date.
 const MODES: { value: ViewMode; label: string }[] = [
-  { value: "day", label: "Day" },
+  { value: "day", label: "Today" },
   { value: "workweek", label: "Work week" },
   { value: "month", label: "Month" },
 ];
@@ -432,13 +436,6 @@ function CalendarScreen() {
           >
             ›
           </button>
-          <button
-            type="button"
-            className="sc-seg"
-            onClick={() => setDate(today)}
-          >
-            Today
-          </button>
           <span className="sc-divider" />
           {MODES.map((m) => (
             <button
@@ -446,7 +443,10 @@ function CalendarScreen() {
               type="button"
               className="sc-seg"
               aria-pressed={mode === m.value}
-              onClick={() => setMode(m.value)}
+              onClick={() => {
+                setMode(m.value);
+                if (m.value === "day") setDate(today);
+              }}
             >
               {m.label}
             </button>
