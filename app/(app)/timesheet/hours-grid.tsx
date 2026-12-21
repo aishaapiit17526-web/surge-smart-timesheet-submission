@@ -148,11 +148,7 @@ export function HoursGrid({
                   key={date}
                   aria-current={date === today ? "date" : undefined}
                   title={off ? off.names.join(" · ") : undefined}
-                  className={`pt-1.5 pb-3.5 text-center ${
-                    date === today
-                      ? "bg-timesheet-grey border-brand mb-1 rounded-[14px] border-2"
-                      : ""
-                  }`}
+                  className={`pt-1.5 pb-3.5 text-center ${date === today ? "bg-timesheet-grey rounded-t-[14px]" : ""}`}
                 >
                   <span className="text-sub block text-[11px] font-semibold tracking-[0.08em] uppercase">
                     {weekday}
@@ -160,13 +156,9 @@ export function HoursGrid({
                   <span className="text-ink block text-[26px] leading-[1.1] font-bold">
                     {day}
                   </span>
-                  {date === today ? (
-                    <span className="text-brand-strong block text-[11px] font-semibold">
-                      Today
-                    </span>
-                  ) : (
-                    <span className="text-sub block text-[11px]">{month}</span>
-                  )}
+                  <span className="text-sub block text-[11px]">
+                    {date === today ? "Today" : month}
+                  </span>
                   {off && (
                     <span className="text-brand block truncate px-1 text-[11px] font-semibold">
                       {off.names.join(" · ")}

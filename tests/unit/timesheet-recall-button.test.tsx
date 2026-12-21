@@ -11,12 +11,17 @@ import { startTransition, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recallWeek } from "@/app/(app)/timesheet/actions";
 import { TimesheetScreen } from "@/app/(app)/timesheet/timesheet-screen";
+import { Toaster } from "@/components/ui/toast";
 import type { GridWeek } from "@/lib/timesheet/grid";
 import { weekDates } from "@/lib/timesheet/week";
 
 // The real actions need the database
 vi.mock("@/app/(app)/timesheet/actions", () => ({
   recallWeek: vi.fn(),
+}));
+// Needs the Next.js router and the server, and isn't part of this test
+vi.mock("@/components/layout/timesheet-alerts", () => ({
+  TimesheetAlerts: () => null,
 }));
 
 const PENDING: GridWeek = {
@@ -64,6 +69,18 @@ const DRAFT: GridWeek = {
   chip: "Draft",
 };
 
+/** The draft week with this many hours on each of its days */
+const draftOf = (hours: number): GridWeek => ({
+  ...DRAFT,
+  groups: DRAFT.groups.map((group) => ({
+    ...group,
+    rows: group.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => ({ ...cell, hours })),
+    })),
+  })),
+});
+
 type Result = Awaited<ReturnType<typeof recallWeek>>;
 /**
  * Ends the recall: the page's new data comes with the action's answer. Every
@@ -71,8 +88,8 @@ type Result = Awaited<ReturnType<typeof recallWeek>>;
  */
 let finish: (result: Result, week: GridWeek) => Promise<void>;
 
-function Page() {
-  const [week, setWeek] = useState(PENDING);
+function Page({ start = PENDING }: { start?: GridWeek }) {
+  const [week, setWeek] = useState(start);
   vi.mocked(recallWeek).mockImplementation(
     () =>
       new Promise((resolve) => {
@@ -86,23 +103,26 @@ function Page() {
       }),
   );
   return (
-    <TimesheetScreen
-      currentWeekStart={week.weekStart}
-      today="2026-12-14"
-      now="09:00"
-      weeks={[week]}
-      taskOptions={[]}
-      calendar={null}
-      openWeek={week.weekStart}
-      jira={{ status: "off" }}
-    />
+    <>
+      <TimesheetScreen
+        currentWeekStart={week.weekStart}
+        today="2026-12-14"
+        now="09:00"
+        weeks={[week]}
+        taskOptions={[]}
+        calendar={null}
+        openWeek={week.weekStart}
+        jira={{ status: "off" }}
+      />
+      <Toaster />
+    </>
   );
 }
 
 const button = (name: string) => screen.queryByRole("button", { name });
 
 beforeEach(() => {
-  // Not in jsdom; the pop-up's glass watches its own size
+  // Not in jsdom; the toast's glass watches its own size
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -116,6 +136,32 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+describe("the Submit button", () => {
+  it("can be used on a week that is short of its hours, with a note", () => {
+    render(<Page start={draftOf(6.5)} />);
+    const submit = button("Submit timesheet")!;
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(submit.hasAttribute("title")).toBe(false);
+    expect(
+      screen.getByText(
+        "This week is 7 h 30 min short of 40 hours. You can still submit it.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("is off, without the note, on a week with no hours", () => {
+    render(<Page start={draftOf(0)} />);
+    expect(button("Submit timesheet")!.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText(/You can still submit it/)).toBeNull();
+  });
+
+  it("has no note on a week with its full hours", () => {
+    render(<Page start={DRAFT} />);
+    expect(button("Submit timesheet")!.hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByText(/You can still submit it/)).toBeNull();
+  });
 });
 
 describe("the Recall button", () => {

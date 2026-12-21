@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useRef } from "react";
+import { useGlassLens } from "@/components/ui/glass-lens";
 import { Modal } from "@/components/ui/modal";
-import { useGlassLens } from "./glass-lens";
 
 const LENS = { width: 360, height: 154, radius: 16, rim: 15 };
 

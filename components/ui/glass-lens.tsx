@@ -9,7 +9,7 @@ import {
 } from "react";
 
 /*
- * The pop-up's and the question's glass bend the page a little at their
+ * The toast's and the question's glass bend the page a little at their
  * edges, in Chrome and Edge only. An SVG filter does it: it moves the pixels
  * behind the glass by the amounts in a small picture, the map. Every other
  * browser keeps the plain blur in globals.css, and so does glass of another
@@ -78,14 +78,15 @@ function isChromium(): boolean {
 }
 
 // Each map is drawn once per visit
-const maps = new Map<LensShape, string | null>();
+const maps = new Map<string, string | null>();
 function lensMap(shape: LensShape): string | null {
-  let map = maps.get(shape);
+  const key = [shape.width, shape.height, shape.radius, shape.rim].join(" ");
+  let map = maps.get(key);
   if (map === undefined) {
     map = isChromium()
       ? makeLens(shape.width, shape.height, shape.radius, shape.rim)
       : null;
-    maps.set(shape, map);
+    maps.set(key, map);
   }
   return map;
 }

@@ -3,6 +3,7 @@
 import {
   startTransition,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -10,6 +11,8 @@ import {
   useTransition,
 } from "react";
 import { CalendarIcon, TickIcon } from "@/components/layout/icons";
+
+import { closeToast, setToastButton, showToast } from "@/components/ui/toast";
 import { TimesheetAlerts } from "@/components/layout/timesheet-alerts";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
 import { openQuestions, type CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
@@ -43,7 +46,13 @@ import { CopyBar, CopyLastWeekButton, useCopyLastWeek } from "./copy-last-week";
 import { HoursGrid } from "./hours-grid";
 import { SubmitQuestion } from "./submit-question";
 import { WeekPicker } from "./week-picker";
-import { WeekToast, type WeekToastContent } from "./week-toast";
+
+/** What just happened to a week, shown in a toast */
+interface WeekToast {
+  text: string;
+  kind: "submitted" | "recalled" | "copied" | "meetings";
+  weekStart: string;
+}
 
 /**
  * My timesheet: one week at a time as a grid of tasks and days. The date
@@ -81,8 +90,9 @@ export function TimesheetScreen({
   const [message, setMessage] = useState("");
   // "Are you sure you want to submit this timesheet?"
   const [asking, setAsking] = useState(false);
-  // The pop-up straight after submitting, recalling or copying
-  const [toast, setToast] = useState<WeekToastContent | null>(null);
+  // The toast straight after a change to a week: only while that week shows
+  const [toast, setToast] = useState<WeekToast | null>(null);
+  const toastId = useRef(0);
   const [submitting, startSubmitting] = useTransition();
   const [recalling, startRecalling] = useTransition();
   const [copying, startCopying] = useTransition();
@@ -91,7 +101,6 @@ export function TimesheetScreen({
   const heading = useRef<HTMLHeadingElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const recallButton = useRef<HTMLButtonElement>(null);
-  const toastClose = useRef<HTMLButtonElement>(null);
   // The week whose button was used, until focus has moved on from it
   const moveFocusFor = useRef<string | null>(null);
 
@@ -107,8 +116,8 @@ export function TimesheetScreen({
   const target = week.targetHours;
   // Only hours above the week's target count as overtime
   const overtime = weekOvertime(dayTotals, target);
-  // A first submit needs the week's full hours; corrections don't
-  const shortBy = week.mode === "edit" ? hoursShortOfTarget(total, target) : 0;
+  // Only a note: a short week can still be submitted
+  const shortBy = hoursShortOfTarget(total, target);
 
   const shownTaskIds = new Set(
     week.groups.flatMap((group) =>
@@ -147,13 +156,12 @@ export function TimesheetScreen({
     const target =
       recallButton.current ??
       submitButton.current ??
-      toastClose.current ??
       heading.current;
     target?.focus({ preventScroll: true });
   }, [submitting, recalling, week.weekStart]);
 
   // Leaving the page only hides it, so its state would still be there when
-  // the person comes back: the pop-up, question and copy bar shouldn't be
+  // the person comes back: the toast, question and copy bar shouldn't be
   useLayoutEffect(
     () => () => {
       setToast(null);
@@ -217,7 +225,11 @@ export function TimesheetScreen({
       startTransition(() => {
         if (result.ok) {
           setFocusedItem(null);
-          setToast({ kind: "submitted", weekStart: week.weekStart });
+          setToast({
+            kind: "submitted",
+            text: "Submitted for approval",
+            weekStart: week.weekStart,
+          });
         } else setMessage(result.error);
       });
     });
@@ -228,14 +240,19 @@ export function TimesheetScreen({
     if (!timesheetId || recalling) return;
     setMessage("");
     setToast(null);
-    // From the pop-up, which is closing
+    // From the toast, which is closing
     recallButton.current?.focus({ preventScroll: true });
     moveFocusFor.current = week.weekStart;
     startRecalling(async () => {
       const result = await recallWeek(timesheetId, week.submissionVersion);
       startTransition(() => {
-        if (result.ok) setToast({ kind: "recalled", weekStart: week.weekStart });
-        else setMessage(result.error);
+        if (result.ok) {
+          setToast({
+            kind: "recalled",
+            text: "Recalled. You can edit it again.",
+            weekStart: week.weekStart,
+          });
+        } else setMessage(result.error);
       });
     });
   }
@@ -255,7 +272,11 @@ export function TimesheetScreen({
       startTransition(() => {
         if (result.ok) {
           if (copyingWeek.current === week.weekStart) closeCopy();
-          setToast({ kind: "copied", weekStart: week.weekStart });
+          setToast({
+            kind: "copied",
+            text: "Copied from last week",
+            weekStart: week.weekStart,
+          });
         } else setMessage(result.error);
       });
     });
@@ -272,12 +293,34 @@ export function TimesheetScreen({
     });
   }
 
-  function closeToast() {
-    setToast(null);
+  // The toast shows together with the reloaded week, and goes with it
+  const recallFromToast = useEffectEvent(recall);
+  const focusAfterToast = useEffectEvent(() => {
     const target =
       recallButton.current ?? submitButton.current ?? heading.current;
     target?.focus({ preventScroll: true });
-  }
+  });
+  useEffect(() => {
+    if (!weekToast) return;
+    const id = showToast({
+      text: weekToast.text,
+      undone: weekToast.kind === "recalled",
+      onClose:
+        weekToast.kind === "meetings" ? undefined : () => focusAfterToast(),
+    });
+    toastId.current = id;
+    return () => closeToast(id);
+  }, [weekToast]);
+  const canRecallFromToast = weekToast?.kind === "submitted" && week.canRecall;
+  useEffect(() => {
+    if (!weekToast) return;
+    setToastButton(
+      toastId.current,
+      canRecallFromToast
+        ? { label: "Recall", onClick: () => recallFromToast() }
+        : undefined,
+    );
+  }, [weekToast, canRecallFromToast]);
 
   return (
     <>
@@ -313,12 +356,7 @@ export function TimesheetScreen({
                     hideCopy();
                     setAsking(true);
                   }}
-                  disabled={total === 0 || shortBy > 0}
-                  title={
-                    shortBy > 0
-                      ? `Add ${formatDuration(shortBy)} more to submit this week`
-                      : undefined
-                  }
+                  disabled={total === 0}
                   // Not `disabled` while submitting: that would lose the focus
                   aria-disabled={submitting || undefined}
                   className="focus-ring bg-brand-strong shadow-button-red inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-[22px] text-sm font-semibold text-white disabled:opacity-60 aria-disabled:opacity-60"
@@ -474,9 +512,9 @@ export function TimesheetScreen({
                 {formatDuration(overtime)} overtime
               </span>
             )}
-            {canSubmit && shortBy > 0 && (
+            {canSubmit && total > 0 && shortBy > 0 && (
               <p className="text-sub m-0 w-full text-sm">
-                Add {formatDuration(shortBy)} more to submit. A week needs {target} hours.
+                This week is {formatDuration(shortBy)} short of {target} hours. You can still submit it.
               </p>
             )}
             {target < STANDARD_WEEK_HOURS && (
@@ -572,6 +610,9 @@ export function TimesheetScreen({
             lockedReason={calendarLocked}
             focusedKey={focusedItem}
             onFocus={setFocusedItem}
+            onSaved={(text) =>
+              setToast({ kind: "meetings", text, weekStart: week.weekStart })
+            }
             onClose={closeCalendar}
           />
         )}
@@ -586,13 +627,6 @@ export function TimesheetScreen({
         }
         onClose={closeQuestion}
         onConfirm={submit}
-      />
-      <WeekToast
-        toast={weekToast}
-        canRecall={week.canRecall}
-        onRecall={recall}
-        onClose={closeToast}
-        closeButton={toastClose}
       />
     </>
   );

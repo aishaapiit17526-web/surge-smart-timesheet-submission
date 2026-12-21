@@ -47,6 +47,7 @@ export function CalendarPane({
   lockedReason,
   focusedKey,
   onFocus,
+  onSaved,
   onClose,
 }: {
   id: string;
@@ -59,10 +60,12 @@ export function CalendarPane({
   /** The key of the activity being looked at */
   focusedKey: string | null;
   onFocus: (key: string | null) => void;
+  /** An activity's hours changed: says so in a toast */
+  onSaved: (text: string) => void;
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
-  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [error, setError] = useState("");
   const [saving, startSaving] = useTransition();
   const days = weekDates(weekStart);
   const list = view?.items ?? [];
@@ -76,16 +79,15 @@ export function CalendarPane({
   const focused = list.find((item) => item.key === focusedKey) ?? null;
 
   function look(item: CalendarItem) {
-    setMessage(null);
+    setError("");
     onFocus(item.key);
   }
 
   function run(change: () => Promise<ActionResult>, done: string) {
     startSaving(async () => {
       const result = await change();
-      setMessage(
-        result.ok ? { text: done, error: false } : { text: result.error, error: true },
-      );
+      setError(result.ok ? "" : result.error);
+      if (result.ok) onSaved(done);
     });
   }
 
@@ -250,9 +252,9 @@ export function CalendarPane({
 
       <p
         role="status"
-        className={`m-0 text-[12.5px] empty:hidden ${message?.error ? "text-danger" : "text-body"}`}
+        className="text-danger m-0 text-[12.5px] empty:hidden"
       >
-        {message?.text}
+        {error}
       </p>
 
       {focused && (

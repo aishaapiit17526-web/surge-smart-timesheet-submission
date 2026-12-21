@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog-parts";
 import { fieldClass } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { showToast } from "@/components/ui/toast";
 import { Select } from "@/components/ui/select";
 import {
   ACCESS_LINES,
@@ -85,13 +86,10 @@ export function ConnectionsPanel({
 }) {
   const id = useId();
   const [dialogFor, setDialogFor] = useState<ProjectConnector | null>(null);
-  const [announcement, setAnnouncement] = useState("");
 
   function handleSent(connector: ProjectConnector) {
     setDialogFor(null);
-    setAnnouncement(
-      `${CONNECTOR_LABELS[connector]} request sent. IT will review it.`,
-    );
+    showToast({ text: `${CONNECTOR_LABELS[connector]} request sent` });
     // The button that opened the dialog is gone (the card now shows
     // "Waiting for IT"), so focus goes to that card's heading instead
     requestAnimationFrame(() =>
@@ -109,10 +107,7 @@ export function ConnectionsPanel({
             headingId={`${id}-${card.connector}`}
             onRequest={
               canRequest && canSendNew(card)
-                ? () => {
-                    setAnnouncement("");
-                    setDialogFor(card.connector);
-                  }
+                ? () => setDialogFor(card.connector)
                 : undefined
             }
           />
@@ -127,9 +122,6 @@ export function ConnectionsPanel({
         read the project&apos;s data.
       </p>
 
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
 
       {canRequest && (
         <RequestAccessDialog

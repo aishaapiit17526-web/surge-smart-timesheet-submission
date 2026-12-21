@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AppBackground } from "@/components/layout/app-background";
 import { AppSidebar } from "@/components/layout/app-sidebar";
+import { Toaster } from "@/components/ui/toast";
 import { canReviewConnectorRequests } from "@/lib/connectors";
 import { getNavItems } from "@/lib/navigation";
 import { getSession, requireEmployee } from "@/lib/permissions";
@@ -78,6 +79,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      <Toaster />
     </>
   );
 }

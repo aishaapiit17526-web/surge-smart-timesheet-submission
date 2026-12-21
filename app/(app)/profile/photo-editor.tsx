@@ -8,6 +8,7 @@ import {
   useTransition,
   type ChangeEvent,
 } from "react";
+import { showToast } from "@/components/ui/toast";
 import { getInitials } from "@/lib/initials";
 import {
   PHOTO_ERRORS,
@@ -83,6 +84,7 @@ export function PhotoEditor({
         if (result.ok) {
           setOpen(false);
           pencil.current?.focus();
+          showToast({ text: "Profile photo updated" });
         } else {
           setError(result.error);
         }
@@ -99,6 +101,7 @@ export function PhotoEditor({
       if (result.ok) {
         setOpen(false);
         pencil.current?.focus();
+        showToast({ text: "Profile photo removed" });
       } else {
         setError(result.error);
       }

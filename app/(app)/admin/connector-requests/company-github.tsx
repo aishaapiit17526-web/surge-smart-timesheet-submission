@@ -1,4 +1,5 @@
 import { BUTTON_STYLES } from "@/components/ui/button";
+import { ToastFromUrl } from "@/components/ui/toast-from-url";
 import {
   getCompanyGitHubAccount,
   isGitHubConfigured,
@@ -8,20 +9,20 @@ import {
   findCompanyGitHub,
 } from "./company-github-actions";
 
-/** Messages after coming back from GitHub (?github=...) */
-const GITHUB_MESSAGES: Record<string, { text: string; good: boolean }> = {
-  connected: { text: "The company GitHub is connected.", good: true },
-  updated: { text: "The GitHub App's repositories were updated on GitHub.", good: true },
-  cancelled: { text: "GitHub wasn't connected: the app wasn't installed.", good: false },
-  "not-configured": {
-    text: "GitHub isn't set up for this app yet: GITHUB_APP_ID, GITHUB_APP_SLUG and GITHUB_APP_PRIVATE_KEY_BASE64 are missing.",
-    good: false,
-  },
-  failed: { text: "GitHub couldn't be connected. Please try again.", good: false },
-  "not-installed": {
-    text: "The GitHub App isn't installed yet. Choose Connect company GitHub and install it on the company organisation.",
-    good: false,
-  },
+/** Toasts after coming back from GitHub (?github=...) */
+const GITHUB_TOASTS: Record<string, string> = {
+  connected: "Company GitHub connected",
+  updated: "GitHub repositories updated",
+};
+
+/** Problems after coming back from GitHub (?github=...) */
+const GITHUB_MESSAGES: Record<string, string> = {
+  cancelled: "GitHub wasn't connected: the app wasn't installed.",
+  "not-configured":
+    "GitHub isn't set up for this app yet: GITHUB_APP_ID, GITHUB_APP_SLUG and GITHUB_APP_PRIVATE_KEY_BASE64 are missing.",
+  failed: "GitHub couldn't be connected. Please try again.",
+  "not-installed":
+    "The GitHub App isn't installed yet. Choose Connect company GitHub and install it on the company organisation.",
 };
 
 function formatDate(date: Date): string {
@@ -41,18 +42,18 @@ function formatDate(date: Date): string {
 export async function CompanyGitHub({ result }: { result?: string }) {
   const account = await getCompanyGitHubAccount();
   const configured = isGitHubConfigured();
+  const toast = result ? GITHUB_TOASTS[result] : undefined;
   const message = result ? GITHUB_MESSAGES[result] : undefined;
 
   return (
     <>
+      {toast && <ToastFromUrl name="github" text={toast} />}
       {message && (
         <p
           role="status"
-          className={`glass m-0 rounded-[16px] border-l-4 px-5 py-3 text-sm ${
-            message.good ? "border-ink text-ink" : "border-brand text-body"
-          }`}
+          className="glass border-brand text-body m-0 rounded-[16px] border-l-4 px-5 py-3 text-sm"
         >
-          {message.text}
+          {message}
         </p>
       )}
 

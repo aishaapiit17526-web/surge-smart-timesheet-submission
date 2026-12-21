@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Select } from "@/components/ui/select";
+import { showToast } from "@/components/ui/toast";
 import { commitmentCountLine } from "@/lib/calendar/heading";
 import { showAddButton, type ActorContext } from "@/lib/calendar/permissions";
 import {
@@ -34,6 +35,7 @@ import { MonthGrid, TeamGrid, TimeGrid, type TeamRow } from "./CalendarViews";
 import { CommitmentDetails } from "./CommitmentDetails";
 import { CommitmentForm, defaultTimes, type FormSeed } from "./CommitmentForm";
 import { NotificationBell } from "./Notifications";
+import { SlidingHighlight } from "./SlidingHighlight";
 import "./calendar.css";
 
 const MONTHS = [
@@ -51,10 +53,8 @@ const MONTHS = [
   "December",
 ];
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
-// The single-day view is labelled "Today": choosing it always opens today's
-// date (also when already in that view), so no separate Today button is needed.
-// Known edge case: after moving to another date with the arrows or the date
-// picker, the tab still reads "Today" while showing that other date.
+// The single-day view opens the selected date. Its button says "Today" while
+// that is today's date, and "Day" for any other date.
 const MODES: { value: ViewMode; label: string }[] = [
   { value: "day", label: "Today" },
   { value: "workweek", label: "Work week" },
@@ -210,7 +210,8 @@ function CalendarScreen() {
     seed?: FormSeed;
     editing?: Detail;
   } | null>(null);
-  const [toast, setToast] = useState("");
+  // Stays until the person changes the view, filter or date
+  const [calendarError, setCalendarError] = useState("");
   const [bellKey, setBellKey] = useState(0);
   const today = colomboDateKey(now);
 
@@ -265,7 +266,9 @@ function CalendarScreen() {
       );
       setTodayCount(t.items.filter((i) => i.myStatus !== "DECLINED").length);
     } catch (e) {
-      setToast(e instanceof Error ? e.message : "Could not load the calendar.");
+      setCalendarError(
+        e instanceof Error ? e.message : "Could not load the calendar.",
+      );
       if (view !== "me") setView("me");
     } finally {
       setLoadedKey(requestKey);
@@ -276,11 +279,6 @@ function CalendarScreen() {
     const t = setTimeout(load, 0);
     return () => clearTimeout(t);
   }, [load]);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   const visible = useCallback(
     (list: Item[]) =>
@@ -345,9 +343,15 @@ function CalendarScreen() {
   };
 
   const changed = (message: string) => {
-    setToast(message);
+    showToast({ text: message });
     setBellKey((k) => k + 1);
     setReloadTick((t) => t + 1);
+  };
+
+  /** The person changes the view, filter or date, so an error can go */
+  const change = (update: () => void) => {
+    setCalendarError("");
+    update();
   };
 
   const countLine = commitmentCountLine(
@@ -419,7 +423,9 @@ function CalendarScreen() {
             type="button"
             className="sc-icon-btn"
             aria-label="Previous period"
-            onClick={() => setDate(shiftPeriod(date, mode, -1))}
+            onClick={() =>
+              change(() => setDate(shiftPeriod(date, mode, -1)))
+            }
           >
             ‹
           </button>
@@ -436,23 +442,21 @@ function CalendarScreen() {
             type="button"
             className="sc-icon-btn"
             aria-label="Next period"
-            onClick={() => setDate(shiftPeriod(date, mode, 1))}
+            onClick={() => change(() => setDate(shiftPeriod(date, mode, 1)))}
           >
             ›
           </button>
           <span className="sc-divider" />
+          <SlidingHighlight selected={mode} />
           {MODES.map((m) => (
             <button
               key={m.value}
               type="button"
-              className="sc-seg"
+              className={m.value === "day" ? "sc-seg sc-seg-day" : "sc-seg"}
               aria-pressed={mode === m.value}
-              onClick={() => {
-                setMode(m.value);
-                if (m.value === "day") setDate(today);
-              }}
+              onClick={() => change(() => setMode(m.value))}
             >
-              {m.label}
+              {m.value === "day" && date !== today ? "Day" : m.label}
             </button>
           ))}
           {picker && (
@@ -461,7 +465,7 @@ function CalendarScreen() {
               mode={mode}
               today={today}
               onPick={(d) => {
-                setDate(d);
+                change(() => setDate(d));
                 setPicker(false);
               }}
             />
@@ -473,7 +477,7 @@ function CalendarScreen() {
             <Select
               shape="pill"
               value={view}
-              onValueChange={setView}
+              onValueChange={(v) => change(() => setView(v))}
               options={[
                 ...scopes.viewing.map((v) => ({
                   value: v.id ? `${v.kind}:${v.id}` : v.kind,
@@ -497,7 +501,7 @@ function CalendarScreen() {
             className="sc-chip"
             data-cat={f.value === "ALL" ? undefined : f.value}
             aria-pressed={filter === f.value}
-            onClick={() => setFilter(f.value)}
+            onClick={() => change(() => setFilter(f.value))}
           >
             {filter === f.value ? "✓ " : ""}
             {f.value === "PERSONAL" && kind !== "me"
@@ -506,6 +510,12 @@ function CalendarScreen() {
           </button>
         ))}
       </div>
+
+      {calendarError && (
+        <p className="sc-alert" role="alert">
+          {calendarError}
+        </p>
+      )}
 
       <main aria-busy={loading}>
         {team ? (
@@ -517,7 +527,7 @@ function CalendarScreen() {
               nonWorkingDays={nonWorkingDays}
               onOpen={(i) => i.id && setDetailId(i.id)}
               onPickDay={(d) => {
-                setDate(d);
+                change(() => setDate(d));
                 setMode("day");
               }}
             />
@@ -530,7 +540,7 @@ function CalendarScreen() {
               onOpen={(i) => i.id && setDetailId(i.id)}
               onPerson={(r) => {
                 setEmployeeName(r.fullName);
-                setView(`employee:${r.id}`);
+                change(() => setView(`employee:${r.id}`));
               }}
               onAdd={
                 canAdd && filter !== "PERSONAL"
@@ -547,7 +557,7 @@ function CalendarScreen() {
             nonWorkingDays={nonWorkingDays}
             onOpen={(i) => i.id && setDetailId(i.id)}
             onPickDay={(d) => {
-              setDate(d);
+              change(() => setDate(d));
               setMode("day");
             }}
           />
@@ -594,11 +604,6 @@ function CalendarScreen() {
             changed(m);
           }}
         />
-      )}
-      {toast && (
-        <div className="sc-toast" role="status">
-          {toast}
-        </div>
       )}
     </div>
   );

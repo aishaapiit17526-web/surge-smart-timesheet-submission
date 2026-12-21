@@ -157,11 +157,7 @@ export function CommitmentDetails({
         json: { scope, offsets },
       });
       setDetail(await api<Detail>(`/commitments/${id}`));
-      onChanged(
-        scope === "shared"
-          ? "Organizer reminders updated."
-          : "Your reminders were updated.",
-      );
+      onChanged("Reminders updated");
     } catch (e) {
       // Show the specific reason (e.g. "That reminder is already set.").
       setError(
@@ -362,7 +358,7 @@ export function CommitmentDetails({
                                   `/commitments/${d.id}/participants?employeeId=${encodeURIComponent(x.id)}`,
                                   { method: "DELETE" },
                                 ),
-                              `${x.fullName} removed.`,
+                              `${x.fullName} removed`,
                             )
                           }
                         >
@@ -438,7 +434,7 @@ export function CommitmentDetails({
                                 method: "POST",
                                 json: { employeeIds: [...toAdd] },
                               }),
-                            "Participants added and notified.",
+                            "Participants added and notified",
                           ).then(() => setAdding(null))
                         }
                       >
@@ -471,8 +467,8 @@ export function CommitmentDetails({
                       run(
                         () => api(`/commitments/${d.id}`, { method: "DELETE" }),
                         confirm === "delete"
-                          ? "Commitment deleted."
-                          : "Commitment cancelled.",
+                          ? "Commitment deleted"
+                          : "Cancelled. Participants notified.",
                         true,
                       )
                     }
@@ -496,7 +492,7 @@ export function CommitmentDetails({
                           method: "POST",
                           json: { response: "DECLINED" },
                         }),
-                      "Declined. Your time has been released.",
+                      "Commitment declined",
                     )
                   }
                 >
@@ -515,7 +511,7 @@ export function CommitmentDetails({
                           method: "POST",
                           json: { response: "ACCEPTED" },
                         }),
-                      "Accepted.",
+                      "Commitment accepted",
                     )
                   }
                 >

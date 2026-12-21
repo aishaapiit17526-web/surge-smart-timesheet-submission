@@ -1,24 +1,16 @@
 import Link from "next/link";
 import { BUTTON_STYLES } from "@/components/ui/button";
+import { ToastFromUrl } from "@/components/ui/toast-from-url";
 import { getCompanyJiraAccount, isJiraConfigured } from "@/lib/connectors/jira";
 import { disconnectCompanyJira } from "./company-jira-actions";
 
-/** Messages after coming back from Atlassian (?jira=...) */
-const JIRA_MESSAGES: Record<string, { text: string; good: boolean }> = {
-  connected: { text: "The company Jira is connected.", good: true },
-  cancelled: { text: "Jira wasn't connected: you cancelled.", good: false },
-  "not-configured": {
-    text: "Jira isn't set up for this app yet: JIRA_CLIENT_ID, JIRA_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY are missing.",
-    good: false,
-  },
-  "no-site": {
-    text: "No Jira site was chosen. Try again and pick the company's site.",
-    good: false,
-  },
-  failed: {
-    text: "Jira couldn't be connected. Please try again.",
-    good: false,
-  },
+/** Problems after coming back from Atlassian (?jira=...) */
+const JIRA_MESSAGES: Record<string, string> = {
+  cancelled: "Jira wasn't connected: you cancelled.",
+  "not-configured":
+    "Jira isn't set up for this app yet: JIRA_CLIENT_ID, JIRA_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY are missing.",
+  "no-site": "No Jira site was chosen. Try again and pick the company's site.",
+  failed: "Jira couldn't be connected. Please try again.",
 };
 
 function formatDate(date: Date): string {
@@ -42,14 +34,15 @@ export async function CompanyJira({ result }: { result?: string }) {
 
   return (
     <>
+      {result === "connected" && (
+        <ToastFromUrl name="jira" text="Company Jira connected" />
+      )}
       {message && (
         <p
           role="status"
-          className={`glass m-0 rounded-[16px] border-l-4 px-5 py-3 text-sm ${
-            message.good ? "border-ink text-ink" : "border-brand text-body"
-          }`}
+          className="glass border-brand text-body m-0 rounded-[16px] border-l-4 px-5 py-3 text-sm"
         >
-          {message.text}
+          {message}
         </p>
       )}
 

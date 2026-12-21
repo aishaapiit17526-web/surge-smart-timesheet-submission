@@ -71,7 +71,7 @@ export default async function ConnectorRequestsPage({
       />
 
       <RequestList
-        // A fresh list (and message) for each tab
+        // A fresh list (and error) for each tab
         key={status}
         heading={`${tab.label} requests`}
         emptyText={EMPTY_LIST_TEXT[status]}

@@ -18,6 +18,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { BUTTON_STYLES } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { showToast } from "@/components/ui/toast";
 import { formatAddButtonLabel, formatPeopleCount } from "@/lib/project-team";
 import type { AddPeopleCandidate } from "@/server/projects";
 import { addMembersAction } from "./actions";
@@ -42,7 +43,6 @@ export function AddPeople({
   candidates: AddPeopleCandidate[];
 }) {
   const [open, setOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
   const buttonRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -54,7 +54,7 @@ export function AddPeople({
   }
 
   function handleAdded(count: number) {
-    setAnnouncement(`${formatPeopleCount(count)} added to the team.`);
+    showToast({ text: `${formatPeopleCount(count)} added to ${projectName}` });
     setOpen(false);
   }
 
@@ -63,10 +63,7 @@ export function AddPeople({
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => {
-          setAnnouncement("");
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
         className={BUTTON_STYLES.primary}
       >
         <PlusIcon />
@@ -94,9 +91,6 @@ export function AddPeople({
         />
       </Modal>
 
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
     </>
   );
 }

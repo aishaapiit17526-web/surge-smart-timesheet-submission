@@ -18,6 +18,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { BUTTON_STYLES } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
+import { showToast } from "@/components/ui/toast";
 import {
   ASSIGNABLE_PROJECT_ROLES,
   PROJECT_MANAGER_ROLE,
@@ -67,12 +68,11 @@ export function TeamTable({
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [removing, setRemoving] = useState<TeamTableRow | null>(null);
-  const [announcement, setAnnouncement] = useState("");
   const justRemovedRef = useRef(false);
 
   function handleRemoved(member: TeamTableRow) {
     justRemovedRef.current = true;
-    setAnnouncement(`${member.fullName} was removed from the team.`);
+    showToast({ text: `${member.fullName} removed from ${projectName}` });
     setRemoving(null);
   }
 
@@ -173,9 +173,6 @@ export function TeamTable({
         />
       )}
 
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
     </section>
   );
 }

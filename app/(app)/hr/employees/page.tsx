@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CheckIcon, PlusIcon } from "@/components/layout/icons";
+import { PlusIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { BUTTON_STYLES } from "@/components/ui/button";
+import { ToastFromUrl } from "@/components/ui/toast-from-url";
 import { SystemRole } from "@/generated/prisma/enums";
 import { isEmployeeStatus } from "@/lib/employees";
 import { requireRole } from "@/lib/permissions";
@@ -62,17 +63,7 @@ export default async function EmployeesPage({
         }
       />
 
-      {notice && (
-        <p
-          role="status"
-          className="bg-status-active-bg text-ink m-0 flex items-start gap-3 rounded-[14px] px-4 py-3.5 text-sm leading-normal"
-        >
-          <span className="text-status-active-text flex">
-            <CheckIcon />
-          </span>
-          {notice}
-        </p>
-      )}
+      {notice && <ToastFromUrl name={notice.name} text={notice.text} />}
 
       <EmployeeFilters
         search={search}
@@ -94,7 +85,7 @@ export default async function EmployeesPage({
 async function getNotice(
   addedId: string,
   savedId: string,
-): Promise<string | null> {
+): Promise<{ name: "added" | "saved"; text: string } | null> {
   const id = addedId || savedId;
   if (!id) return null;
 
@@ -102,6 +93,9 @@ async function getNotice(
   if (!employee) return null;
 
   return addedId
-    ? `${employee.fullName} (${employee.employeeNo}) was added.`
-    : `Changes to ${employee.fullName} were saved.`;
+    ? {
+        name: "added",
+        text: `${employee.fullName} (${employee.employeeNo}) added`,
+      }
+    : { name: "saved", text: "Changes saved" };
 }
