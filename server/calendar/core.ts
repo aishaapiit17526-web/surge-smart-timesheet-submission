@@ -151,7 +151,20 @@ export async function requireActor(): Promise<Actor> {
       "Your employee record is not active.",
     );
   }
+  return actorFor(employee);
+}
 
+/**
+ * An employee's CURRENT calendar authority, read from records. For server
+ * code that already knows who is signed in (e.g. My timesheet).
+ */
+export async function actorFor(employee: {
+  id: string;
+  fullName: string;
+  departmentId: string;
+  isActive: boolean;
+  systemRole: SystemRole;
+}): Promise<Actor> {
   const [managed, headed, assignments, grant] = await Promise.all([
     prisma.project.findMany({
       where: { managerId: employee.id, isActive: true },

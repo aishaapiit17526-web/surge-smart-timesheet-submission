@@ -105,6 +105,8 @@ export function maxCellHours(otherHoursThatDay: number): number {
 export interface CellNote {
   hours: number;
   text: string;
+  /** The calendar commitment these hours came from, if any (kept on save) */
+  commitmentId?: string | null;
 }
 
 export interface CellInput {

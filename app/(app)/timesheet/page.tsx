@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { syncMyJiraTasks } from "@/lib/connectors/jira";
 import { requireEmployee } from "@/lib/permissions";
+import { loadCalendarWeeks } from "@/lib/timesheet/load-calendar-week";
 import { loadTimesheetGrid } from "@/lib/timesheet/load-grid";
 import {
   TIME_ZONE,
@@ -31,6 +32,15 @@ export default async function TimesheetPage({
     employee.id,
     currentWeekStart,
   );
+  // The person's calendar for the same weeks, for the calendar beside the
+  // grid. The timesheet still works if it can't be read.
+  const calendar = await loadCalendarWeeks(
+    employee,
+    weeks.map((item) => item.weekStart),
+  ).catch((error: unknown) => {
+    console.error("My timesheet: the calendar couldn't be loaded", error);
+    return null;
+  });
 
   // ?week=2026-12-07 (from a notification) opens that week
   const week = (await searchParams).week;
@@ -51,6 +61,7 @@ export default async function TimesheetPage({
       now={now}
       weeks={weeks}
       taskOptions={taskOptions}
+      calendar={calendar}
       openWeek={openWeek}
       jira={jira}
     />

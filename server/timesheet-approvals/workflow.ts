@@ -30,6 +30,7 @@ import {
   isFullyApproved,
   type FingerprintEntry,
 } from "@/lib/timesheet/approval-status";
+import { keepCalendarLinks } from "@/lib/timesheet/calendar-links";
 import { durationHours, weekRangeLabel } from "@/lib/timesheet/week";
 
 type Tx = Prisma.TransactionClient;
@@ -61,7 +62,7 @@ async function run<T extends object>(
 }
 
 /** One writer per timesheet at a time, until the transaction ends */
-async function lockTimesheet(tx: Tx, timesheetId: string) {
+export async function lockTimesheet(tx: Tx, timesheetId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"timesheet:" + timesheetId}))`;
 }
 
@@ -722,7 +723,7 @@ export async function correctReturnedCell(
   entryId: string,
   input: {
     hours: number;
-    notes: { hours: number; text: string }[];
+    notes: { hours: number; text: string; commitmentId?: string | null }[];
     description: string;
   },
   now: Date = new Date(),
@@ -766,6 +767,12 @@ export async function correctReturnedCell(
       return {};
     }
 
+    // Notes from the calendar keep their link (lib/timesheet/calendar-links.ts)
+    const saved = await tx.timesheetEntryNote.findMany({
+      where: { entryId },
+      select: { commitmentId: true, scheduleVersion: true },
+    });
+    const notes = keepCalendarLinks(input.notes, saved);
     await tx.timesheetEntryNote.deleteMany({ where: { entryId } });
     const updated = await tx.timesheetEntry.update({
       where: { id: entryId },
@@ -774,10 +781,12 @@ export async function correctReturnedCell(
         description: input.description,
         editedByUser: true,
         notes: {
-          create: input.notes.map((note, position) => ({
+          create: notes.map((note, position) => ({
             hours: note.hours,
             text: note.text.trim(),
             position,
+            commitmentId: note.commitmentId,
+            scheduleVersion: note.scheduleVersion,
           })),
         },
       },
