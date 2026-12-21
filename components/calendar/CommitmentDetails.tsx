@@ -146,11 +146,6 @@ export function CommitmentDetails({
     .map((r) => r.offsetMinutes);
   const upcoming =
     d.status === "ACTIVE" && canScheduleReminders(target, new Date());
-  const when = `${formatLongDate(d.localDate)} ${start.getUTCFullYear()} · ${
-    d.allDay
-      ? "All day"
-      : `${formatColomboTime(start)} – ${formatColomboTime(end)}`
-  }`;
   async function saveReminders(scope: "shared" | "mine", offsets: number[]) {
     setBusy(true);
     setError("");
@@ -214,7 +209,6 @@ export function CommitmentDetails({
         <div className="sc-dialog-head">
           <div>
             <h2 id="sc-detail-title">{d.title}</h2>
-            <p className="sc-when">{when}</p>
             <span className="sc-badge sc-chip" data-cat={d.category}>
               {badge}
             </span>

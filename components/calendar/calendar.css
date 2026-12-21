@@ -955,11 +955,6 @@
 }
 
 /* Reminders: compact rows, "+ Add reminder" and a small choice list */
-.sc-when {
-  margin: 4px 0 0;
-  font-size: 14px;
-  font-weight: 500;
-}
 .sc-rem {
   margin: 0 0 14px;
 }
