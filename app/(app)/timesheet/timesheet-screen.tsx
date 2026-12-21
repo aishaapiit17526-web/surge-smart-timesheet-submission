@@ -271,19 +271,10 @@ export function TimesheetScreen({
               )}
               {week.mode === "readonly" && (
                 <span className="text-ink dark:bg-surface inline-flex min-h-12 items-center gap-2 rounded-full bg-white px-[18px] text-sm font-semibold shadow-[inset_0_0_0_1px_#cfcdd2] dark:shadow-[inset_0_0_0_1px_var(--field-border)]">
-                  {recalling ? (
-                    <>
-                      <Spinner />
-                      Recalling…
-                    </>
-                  ) : (
-                    <>
-                      <span className="dark:text-status-active-text text-[#17703d]">
-                        <TickIcon size={16} strokeWidth={2.6} />
-                      </span>
-                      {week.chip === "Approved" ? "Approved" : "Submitted"}
-                    </>
-                  )}
+                  <span className="dark:text-status-active-text text-[#17703d]">
+                    <TickIcon size={16} strokeWidth={2.6} />
+                  </span>
+                  {week.chip === "Approved" ? "Approved" : "Submitted"}
                 </span>
               )}
               {week.canRecall && (
@@ -291,10 +282,26 @@ export function TimesheetScreen({
                   ref={recallButton}
                   type="button"
                   onClick={recall}
+                  // Not `disabled` while recalling: that would lose the focus
                   aria-disabled={recalling || undefined}
-                  className="focus-ring text-ink dark:border-field-border min-h-12 rounded-full border border-[#bdbbc0] px-[18px] text-sm font-semibold aria-disabled:opacity-60"
+                  aria-busy={recalling || undefined}
+                  className="focus-ring text-ink dark:border-field-border inline-grid min-h-12 place-items-center rounded-full border border-[#bdbbc0] px-[18px] text-sm font-semibold"
                 >
-                  Recall
+                  {/* Both texts are in the same grid cell, so the button is
+                      always as wide as the longer one */}
+                  <span
+                    aria-hidden={recalling}
+                    className="col-start-1 row-start-1 aria-hidden:invisible"
+                  >
+                    Recall
+                  </span>
+                  <span
+                    aria-hidden={!recalling}
+                    className="col-start-1 row-start-1 inline-flex items-center gap-2 aria-hidden:invisible"
+                  >
+                    <Spinner />
+                    Recalling…
+                  </span>
                 </button>
               )}
               <WeekPicker
