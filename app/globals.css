@@ -2,6 +2,9 @@
 
 /* Dark mode follows the "dark" class that next-themes puts on <html>. */
 @custom-variant dark (&:where(.dark, .dark *));
+/* While My timesheet shows the calendar beside it (data-calendar-split), the
+   sidebar shrinks to icons and the page uses the full width: wide:split:… */
+@custom-variant split (&:where(body:has([data-calendar-split]) *));
 
 /*
  * Colours from docs/design/app-layout-employee.html.
@@ -256,6 +259,8 @@
 @theme {
   /* The sidebar turns into a drawer below this width: desktop:… / max-desktop:… */
   --breakpoint-desktop: 56.25rem; /* 900px */
+  /* Wide enough for My timesheet and its calendar side by side: wide:… */
+  --breakpoint-wide: 75rem; /* 1200px */
 
   /* Dropdown lists fade and grow in from where they open. Use it with
      motion-safe: so it stays still for people who asked for less motion. */

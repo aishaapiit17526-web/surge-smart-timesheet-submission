@@ -38,7 +38,10 @@ export function SidebarContent({
       {/* Only the logo and links scroll on short screens. -m-1 p-1 leaves room
           for the focus ring, which overflow would otherwise cut off. */}
       <div className="-m-1 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-1">
-        <SurgeLogo className="ml-3 self-start" />
+        {/* Hidden while the sidebar is only icons (wide:split, app/globals.css) */}
+        <div className="wide:split:hidden ml-3 flex self-start">
+          <SurgeLogo />
+        </div>
 
         <nav aria-label="Main" className="flex flex-1 flex-col gap-[22px]">
           <NavList
@@ -111,7 +114,7 @@ function NavSectionGroup({
 
   return (
     <div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">
-      <span id={labelId} className="text-sub px-3 text-xs font-medium">
+      <span id={labelId} className="text-sub wide:split:sr-only px-3 text-xs font-medium">
         {section.label}
       </span>
       <NavList
@@ -166,7 +169,7 @@ function NavLink({
   count?: number;
   onNavigate?: () => void;
 }) {
-  const className = `focus-ring flex h-11 items-center gap-3 rounded-full px-3 text-[15px] no-underline transition-colors ${
+  const className = `focus-ring wide:split:justify-center relative flex h-11 items-center gap-3 rounded-full px-3 text-[15px] no-underline transition-colors ${
     active
       ? "bg-nav-active-bg font-medium text-nav-active-text shadow-nav-active"
       : "text-nav-text hover:bg-nav-hover"
@@ -179,7 +182,7 @@ function NavLink({
       >
         <NavIcon name={item.icon} />
       </span>
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      <span className="wide:split:sr-only min-w-0 flex-1 truncate">{item.label}</span>
       {count !== undefined && count > 0 && <CountBadge count={count} />}
     </>
   );
@@ -196,6 +199,7 @@ function NavLink({
     <Link
       href={item.href}
       className={className}
+      title={item.label}
       aria-current={active ? "page" : undefined}
       onClick={onNavigate}
     >
@@ -209,7 +213,7 @@ function CountBadge({ count }: { count: number }) {
   const shown = count > 99 ? "99+" : String(count);
 
   return (
-    <span className="bg-badge-bg text-badge-text inline-flex h-5 min-w-5 flex-none items-center justify-center rounded-full px-1.5 text-xs font-medium">
+    <span className="bg-badge-bg text-badge-text wide:split:absolute wide:split:top-0.5 wide:split:right-0.5 wide:split:h-4 wide:split:min-w-4 wide:split:px-1 wide:split:text-[10px] inline-flex h-5 min-w-5 flex-none items-center justify-center rounded-full px-1.5 text-xs font-medium">
       <span aria-hidden="true">{shown}</span>
       <span className="sr-only">, {count} new</span>
     </span>

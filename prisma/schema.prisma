@@ -132,6 +132,9 @@ enum InternalCategory {
 enum TaskSource {
   JIRA
   MANUAL
+  // "Project meetings": made on demand when someone adds a project meeting
+  // from their calendar to the timesheet, so the project manager reviews it
+  CALENDAR
 }
 
 model Department {
@@ -407,17 +410,23 @@ model ProjectTask {
 // A note on part of a grid cell's hours. The parts never add up to more
 // than the cell's hours.
 model TimesheetEntryNote {
-  id        String         @id @default(cuid())
-  entryId   String
-  entry     TimesheetEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  hours     Decimal        @db.Decimal(4, 2)
-  text      String         @db.VarChar(500)
-  position  Int            @default(0)
-  createdAt DateTime       @default(now())
+  id              String         @id @default(cuid())
+  entryId         String
+  entry           TimesheetEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  hours           Decimal        @db.Decimal(4, 2)
+  text            String         @db.VarChar(500)
+  position        Int            @default(0)
+  createdAt       DateTime       @default(now())
+  // Set when the hours came from a calendar commitment ("Add to timesheet").
+  // Kept when the cell is edited; cleared if the commitment is deleted.
+  commitmentId    String?
+  commitment      Commitment?    @relation(fields: [commitmentId], references: [id], onDelete: SetNull)
+  // The commitment's scheduleVersion when it was added, to spot later moves
+  scheduleVersion Int?
 
   @@index([entryId])
+  @@index([commitmentId])
 }
-
 
 model AuditLog {
   id         String          @id @default(cuid())
@@ -528,10 +537,11 @@ model Commitment {
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
-  participants  CommitmentParticipant[]
-  reminderRules ReminderRule[]
-  occurrences   ReminderOccurrence[]
-  notifications CalendarNotification[]
+  participants   CommitmentParticipant[]
+  timesheetNotes TimesheetEntryNote[]
+  reminderRules  ReminderRule[]
+  occurrences    ReminderOccurrence[]
+  notifications  CalendarNotification[]
 
   @@index([startsAt, endsAt])
   @@index([projectId])

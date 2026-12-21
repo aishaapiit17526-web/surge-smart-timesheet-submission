@@ -56,7 +56,7 @@ export function AppSidebar({ nav, profile, counts }: AppSidebarProps) {
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="glass desktop:flex sticky top-3 hidden h-[calc(100dvh-1.5rem)] w-[264px] flex-none flex-col rounded-[26px] px-3.5 pt-[26px] pb-3.5">
+      <aside className="glass desktop:flex sticky top-3 hidden h-[calc(100dvh-1.5rem)] w-[264px] wide:split:w-[76px] wide:split:px-2.5 flex-none flex-col rounded-[26px] px-3.5 pt-[26px] pb-3.5">
         <SidebarContent nav={nav} profile={profile} counts={counts} />
       </aside>
 
