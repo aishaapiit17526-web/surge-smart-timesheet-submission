@@ -212,6 +212,11 @@ export interface GridCell {
   notes: CellNote[];
   /** Set when a reviewer sent this cell back and it hasn't been resubmitted */
   returned: { reason: string; by: string } | null;
+  /**
+   * Set when the calendar filled the cell in: the hours it gave, and whether
+   * the person changed them since
+   */
+  calendar?: { hours: number; edited: boolean } | null;
 }
 
 /** Same values as TaskSource in prisma/schema.prisma */
@@ -285,6 +290,15 @@ export interface TaskOption {
   title: string;
   projectId: string;
   projectName: string;
+}
+
+/** Hours of a cell that came from the person's calendar */
+export function cellCalendarHours(cell: GridCell): number {
+  if (cell.calendar) return Math.min(cell.hours, cell.calendar.hours);
+  // Added as linked notes, before the calendar filled cells in by itself
+  return roundHours(
+    cell.notes.filter((note) => note.commitmentId).reduce((sum, note) => sum + note.hours, 0),
+  );
 }
 
 /** Day totals (Mon-Fri) of a week's rows */

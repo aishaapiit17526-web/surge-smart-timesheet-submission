@@ -26,9 +26,10 @@ export const BREAK_HOURS = 1;
 
 /**
  * Where an entry came from. Same values as EntrySource in
- * prisma/schema.prisma. MANUAL means typed in by the person.
+ * prisma/schema.prisma. MANUAL means typed in by the person, CALENDAR filled
+ * in from their calendar.
  */
-export type EntrySource = "MANUAL" | "JIRA" | "GITHUB" | "OUTLOOK";
+export type EntrySource = "MANUAL" | "JIRA" | "GITHUB" | "OUTLOOK" | "CALENDAR";
 
 /** Time already in the time report */
 export interface TimeEntry {

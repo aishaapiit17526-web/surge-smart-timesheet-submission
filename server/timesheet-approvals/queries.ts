@@ -701,7 +701,12 @@ export async function getReviewDetail(
               fromCalendar: !!note.commitmentId,
             }))
           : null,
-      calendarHours: round(fromCalendar.reduce((sum, note) => sum + Number(note.hours), 0)),
+      // Filled in by auto-fill, or added as notes before there was auto-fill
+      calendarHours: round(
+        entry.source === "CALENDAR"
+          ? Math.min(entry.h, Number(entry.calendarHours ?? 0))
+          : fromCalendar.reduce((sum, note) => sum + Number(note.hours), 0),
+      ),
       returned: open
         ? { reason: open.reason, by: open.requestedBy.fullName, at: open.requestedAt.toISOString() }
         : null,

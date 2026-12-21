@@ -1,351 +1,651 @@
 /*
- * Calendar time: meetings from the person's own calendar, added to their
- * timesheet on request (the Server Actions in app/(app)/timesheet/actions.ts
- * call these with the signed-in person). Server only.
+ * Calendar auto-fill: keeps a week of someone's timesheet in step with their
+ * calendar, and saves what they decide about it (the Server Actions in
+ * app/(app)/timesheet/actions.ts call these with the signed-in person).
+ * Server only. The rules are in lib/timesheet/calendar-autofill.ts.
+ *
+ * Every change runs in one transaction under the timesheet's lock, which
+ * submitting and saving a cell take too, and works everything out again from
+ * the database. Running it twice, or twice at once, gives the same result.
+ * Only drafts and weeks sent back as a whole are ever changed.
  */
-import { Prisma } from "@/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  calendarNoteText,
-  isAddable,
+  cellOutcome,
+  hoursAfterReview,
+  targetKey,
+  targetLabel,
+  type CalendarDecision,
   type CalendarItem,
-} from "@/lib/timesheet/calendar-suggestions";
+  type CalendarTarget,
+} from "@/lib/timesheet/calendar-autofill";
 import {
-  MAX_DAY_HOURS,
-  MAX_NOTES_PER_CELL,
-  categoryLabel,
+  checkCell,
+  formatDuration,
+  isInternalCategory,
   notesSummary,
   roundHours,
-  type InternalCategory,
+  type RowRef,
 } from "@/lib/timesheet/grid";
-import { loadCalendarWeeks } from "@/lib/timesheet/load-calendar-week";
-import { isValidDate, isWeekEditable, mondayOf, shortDate } from "@/lib/timesheet/week";
-import { entryHours, lockTimesheet } from "@/server/timesheet-approvals/workflow";
+import {
+  calendarOwner,
+  dayHours,
+  fillCells,
+  readCalendarWeeks,
+  type CalendarEmployee,
+  type CalendarOwner,
+  type CalendarWeekState,
+} from "@/lib/timesheet/load-calendar-week";
+import { PAST_WEEKS } from "@/lib/timesheet/load-grid";
+import {
+  TIME_ZONE,
+  addDays,
+  isValidDate,
+  isWeekEditable,
+  localDateTime,
+  mondayOf,
+  weekDates,
+} from "@/lib/timesheet/week";
+import { STALE } from "@/server/timesheet-approvals/workflow";
+import { lockWeek } from "./lock-week";
 
+type Tx = Prisma.TransactionClient;
 export type CalendarTimeResult = { ok: true } | { ok: false; error: string };
-type CalendarEmployee = Parameters<typeof loadCalendarWeeks>[0];
 
 const INVALID: CalendarTimeResult = {
   ok: false,
   error: "Something in this request isn't valid. Please reload the page and try again.",
 };
-
-/** "2026-12-14" -> the Date Prisma expects for a @db.Date column */
-function toDbDate(date: string): Date {
-  return new Date(`${date}T00:00:00Z`);
-}
-
-/** Most meetings one "Add to timesheet" can take */
-export const MAX_CALENDAR_ITEMS = 50;
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 class CalendarTimeError extends Error {}
 
-/**
- * Adds the chosen meetings from the person's calendar to their timesheet for
- * that week, each as a note linked to its meeting. What each one adds, and
- * to which row, is worked out again here from the calendar
- * (lib/timesheet/calendar-suggestions.ts): only the ids come from the
- * browser. All of them are added, or none.
- */
-export async function addCalendarTime(
-  employee: CalendarEmployee,
-  input: { weekStart: string; commitmentIds: string[] },
-  now: Date = new Date(),
-): Promise<CalendarTimeResult> {
+const toDbDate = (date: string) => new Date(`${date}T00:00:00Z`);
+const toDateString = (date: Date) => date.toISOString().slice(0, 10);
+const isId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 100;
 
-  // 1. The right kind of values, in the right format
-  if (
-    typeof input !== "object" ||
-    input === null ||
-    !isValidDate(input.weekStart) ||
-    mondayOf(input.weekStart) !== input.weekStart ||
-    !Array.isArray(input.commitmentIds) ||
-    input.commitmentIds.length === 0 ||
-    input.commitmentIds.length > MAX_CALENDAR_ITEMS ||
-    !input.commitmentIds.every((id) => typeof id === "string" && id.length <= 100) ||
-    new Set(input.commitmentIds).size !== input.commitmentIds.length
-  ) {
-    return INVALID;
-  }
-
-  // 2. What each meeting adds, from the person's own calendar
-  const items = (await loadCalendarWeeks(employee, [input.weekStart], now))[input.weekStart];
-  const chosen: CalendarItem[] = [];
-  for (const id of input.commitmentIds) {
-    const item = items.find((candidate) => candidate.id === id);
-    if (!item) {
-      return {
-        ok: false,
-        error: "One of these meetings isn't on your calendar for this week any more. Reload the page and try again.",
-      };
-    }
-    if (!isAddable(item) || !item.target) {
-      return { ok: false, error: `${item.title}: ${item.reason}` };
-    }
-    chosen.push(item);
-  }
-
-  // 3. The week: made the first time time is added to it
-  const sheet = await prisma.timesheet.upsert({
-    where: {
-      employeeId_weekStart: {
-        employeeId: employee.id,
-        weekStart: toDbDate(input.weekStart),
-      },
-    },
-    update: {},
-    create: { employeeId: employee.id, weekStart: toDbDate(input.weekStart) },
-  });
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      await lockTimesheet(tx, sheet.id);
-      const timesheet = await tx.timesheet.findUniqueOrThrow({
-        where: { id: sheet.id },
-        select: { status: true },
-      });
-      if (!isWeekEditable(timesheet.status)) {
-        throw new CalendarTimeError(
-          timesheet.status === "APPROVED"
-            ? "This week has been approved, so its time can't be changed."
-            : "This week is in review, so calendar time can't be added to it.",
-        );
-      }
-
-      // Not already on the timesheet (e.g. added in another tab)
-      const already = await tx.timesheetEntryNote.findFirst({
-        where: {
-          commitmentId: { in: chosen.map((item) => item.id) },
-          entry: { timesheet: { employeeId: employee.id } },
-        },
-        select: { commitment: { select: { title: true } } },
-      });
-      if (already) {
-        throw new CalendarTimeError(
-          `${already.commitment?.title ?? "A meeting"} is already on your timesheet. Reload the page to see it.`,
-        );
-      }
-
-      // The rows: Meeting or Training, or the project's "Project meetings"
-      // task, made the first time someone adds a meeting of that project
-      const projectTasks = new Map<string, { id: string; title: string }>();
-      for (const item of chosen) {
-        const target = item.target!;
-        if (target.kind !== "projectMeetings" || projectTasks.has(target.projectId)) continue;
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"calendar-task:" + target.projectId}))`;
-        const task =
-          (await tx.projectTask.findFirst({
-            where: { projectId: target.projectId, source: "CALENDAR", isActive: true },
-            select: { id: true, title: true },
-            orderBy: { createdAt: "asc" },
-          })) ??
-          (await tx.projectTask.create({
-            data: {
-              projectId: target.projectId,
-              title: "Project meetings",
-              source: "CALENDAR",
-              createdById: employee.id,
-            },
-            select: { id: true, title: true },
-          }));
-        projectTasks.set(target.projectId, task);
-      }
-
-      // One cell per day and row
-      const cells = new Map<
-        string,
-        { date: string; taskId: string | null; category: InternalCategory | null; projectId: string | null; title: string; items: CalendarItem[] }
-      >();
-      for (const item of chosen) {
-        const target = item.target!;
-        const task = target.kind === "projectMeetings" ? projectTasks.get(target.projectId)! : null;
-        const key = `${item.date}|${task ? `task:${task.id}` : `cat:${target.kind === "category" ? target.category : ""}`}`;
-        let cell = cells.get(key);
-        if (!cell) {
-          cell = task
-            ? { date: item.date, taskId: task.id, category: null, projectId: target.kind === "projectMeetings" ? target.projectId : null, title: task.title, items: [] }
-            : {
-                date: item.date,
-                taskId: null,
-                category: target.kind === "category" ? target.category : null,
-                projectId: null,
-                title: categoryLabel(target.kind === "category" ? target.category : "MEETING"),
-                items: [],
-              };
-          cells.set(key, cell);
-        }
-        cell.items.push(item);
-      }
-
-      // A day can never go over 12 hours, across all its rows
-      const dates = [...new Set(chosen.map((item) => item.date))];
-      const dayEntries = await tx.timesheetEntry.findMany({
-        where: { timesheetId: sheet.id, date: { in: dates.map(toDbDate) } },
-        select: { date: true, hours: true, startTime: true, endTime: true },
-      });
-      for (const date of dates) {
-        const before = dayEntries
-          .filter((entry) => entry.date.toISOString().slice(0, 10) === date)
-          .reduce((sum, entry) => sum + entryHours(entry), 0);
-        const adding = chosen
-          .filter((item) => item.date === date)
-          .reduce((sum, item) => sum + item.hours, 0);
-        if (roundHours(before + adding) > MAX_DAY_HOURS) {
-          throw new CalendarTimeError(
-            `${shortDate(date)} would go over ${MAX_DAY_HOURS} hours, the most a day can have. Unselect some of that day's meetings.`,
-          );
-        }
-      }
-
-      for (const cell of cells.values()) {
-        const existing = await tx.timesheetEntry.findFirst({
-          where: cell.taskId
-            ? { timesheetId: sheet.id, date: toDbDate(cell.date), taskId: cell.taskId }
-            : { timesheetId: sheet.id, date: toDbDate(cell.date), category: cell.category },
-          include: { notes: { orderBy: { position: "asc" } } },
-        });
-        const oldNotes = existing?.notes ?? [];
-        if (oldNotes.length + cell.items.length > MAX_NOTES_PER_CELL) {
-          throw new CalendarTimeError(
-            `${cell.title} on ${shortDate(cell.date)} would have more than ${MAX_NOTES_PER_CELL} notes. Add fewer meetings to it at once.`,
-          );
-        }
-        const newNotes = cell.items.map((item, index) => ({
-          hours: item.hours,
-          text: calendarNoteText(item),
-          position: oldNotes.length + index,
-          commitmentId: item.id,
-          scheduleVersion: item.scheduleVersion,
-        }));
-        const added = roundHours(cell.items.reduce((sum, item) => sum + item.hours, 0));
-        const description = notesSummary([
-          ...oldNotes.map((note) => ({ hours: Number(note.hours), text: note.text })),
-          ...newNotes,
-        ]);
-        if (existing) {
-          await tx.timesheetEntry.update({
-            where: { id: existing.id },
-            data: {
-              hours: roundHours(entryHours(existing) + added),
-              description,
-              notes: { create: newNotes },
-            },
-          });
-        } else {
-          await tx.timesheetEntry.create({
-            data: {
-              timesheetId: sheet.id,
-              projectId: cell.projectId,
-              taskId: cell.taskId,
-              category: cell.category,
-              date: toDbDate(cell.date),
-              hours: added,
-              title: cell.title,
-              description,
-              source: "MANUAL",
-              notes: { create: newNotes },
-            },
-          });
-        }
-      }
-    });
-  } catch (error) {
-    if (error instanceof CalendarTimeError) return { ok: false, error: error.message };
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return {
-        ok: false,
-        error: "This day was just saved somewhere else. Reload the page and try again.",
-      };
-    }
-    throw error;
-  }
-
-  return { ok: true };
+/** A Monday of a week My timesheet shows, up to this one */
+function isOpenWeek(value: unknown, now: Date): value is string {
+  if (!isValidDate(value) || mondayOf(value) !== value) return false;
+  const current = mondayOf(localDateTime(TIME_ZONE, now).today);
+  return value <= current && value >= addDays(current, -7 * PAST_WEEKS);
 }
 
-/**
- * Takes a meeting's hours back off the timesheet: its linked note goes, and
- * the cell loses that many hours (an empty cell is removed). Only while the
- * week can still be changed.
- */
-export async function removeCalendarTime(
-  employee: CalendarEmployee,
-  input: { weekStart: string; commitmentId: string },
-): Promise<CalendarTimeResult> {
-  if (
-    typeof input !== "object" ||
-    input === null ||
-    !isValidDate(input.weekStart) ||
-    mondayOf(input.weekStart) !== input.weekStart ||
-    typeof input.commitmentId !== "string" ||
-    input.commitmentId.length > 100
-  ) {
-    return INVALID;
-  }
+// ---------------------------------------------------------------------------
+// Working out what to write
+// ---------------------------------------------------------------------------
 
-  const sheet = await prisma.timesheet.findUnique({
-    where: {
-      employeeId_weekStart: {
-        employeeId: employee.id,
-        weekStart: toDbDate(input.weekStart),
-      },
+/** What an activity's row should hold, apart from what the person decided */
+function wantedRow(item: CalendarItem, entryId: string | null) {
+  const counted = item.state === "counted";
+  return {
+    date: item.date,
+    entryId: counted ? entryId : null,
+    countedMinutes: counted ? Math.round(item.countedMinutes) : 0,
+    overlapMinutes: counted ? Math.round(item.overlapMinutes) : 0,
+    startsAt: item.startsAt,
+    endsAt: item.endsAt,
+  };
+}
+
+const cellKey = (cell: { target: string; date: string }) => `${cell.target}|${cell.date}`;
+const itemCellKey = (item: CalendarItem) =>
+  item.target ? `${targetKey(item.target)}|${item.date}` : null;
+
+/** The writes that bring a week in step with the calendar; all empty = in step */
+function workOut(state: CalendarWeekState) {
+  const { placed, gone, saved } = fillCells(state);
+  const calendar = new Map(state.plan.cells.map((cell) => [cell.key, cell.hours]));
+
+  // Weeks from before auto-fill: hours added with "Add to timesheet" are
+  // taken as they are, so nothing is counted a second time. When the calendar
+  // says something else by now, the person is asked.
+  const adopt = state.cells.flatMap((cell) => {
+    if (cell.fromCalendar || cell.calendarHours !== null || cell.linkedNotes.length === 0) return [];
+    const here = state.plan.items
+      .filter((item) => item.state === "counted" && itemCellKey(item) === cellKey(cell))
+      .map((item) => item.id);
+    const same =
+      here.every((id) => cell.linkedNotes.includes(id)) &&
+      cell.linkedNotes.every((id) => here.includes(id));
+    return [{ cell, hours: same ? (calendar.get(cellKey(cell)) ?? 0) : cell.linkedHours }];
+  });
+
+  const entries = placed.filter(({ cell, hours }) => {
+    const now = saved.get(cell.key);
+    return now ? now.hours !== hours || now.calendarHours !== cell.hours : hours > 0;
+  });
+
+  const existing = new Map(
+    (state.sheet?.calendarItems ?? [])
+      .filter((row) => row.commitmentId)
+      .map((row) => [`${row.commitmentId}:${row.part}`, row]),
+  );
+  const removeRows: string[] = [];
+  const rows = state.plan.items.flatMap((item) => {
+    const row = existing.get(item.key);
+    existing.delete(item.key);
+    const keep = row && (row.decision !== "AUTO" || row.overlapWins.length > 0);
+    if (item.state !== "counted" && !keep) {
+      if (row) removeRows.push(row.id);
+      return [];
+    }
+    const key = itemCellKey(item);
+    const entryId = key && item.state === "counted" ? (saved.get(key)?.entryId ?? null) : null;
+    // New cells get their entry's id when they are written
+    const isNew = item.state === "counted" && !entryId && entries.some((e) => e.cell.key === key);
+    const want = wantedRow(item, entryId);
+    const same =
+      row &&
+      !isNew &&
+      row.entryId === want.entryId &&
+      row.countedMinutes === want.countedMinutes &&
+      row.overlapMinutes === want.overlapMinutes &&
+      toDateString(row.date) === want.date &&
+      row.startsAt.toISOString() === want.startsAt &&
+      row.endsAt.toISOString() === want.endsAt &&
+      (row.decision !== "AUTO" || row.scheduleVersion === item.scheduleVersion);
+    return same ? [] : [{ item, row, want, key }];
+  });
+  // Moved to another week, or no longer on the person's calendar
+  const left = (state.sheet?.calendarItems ?? []).filter((row) =>
+    row.commitmentId ? existing.has(`${row.commitmentId}:${row.part}`) : true,
+  );
+  removeRows.push(
+    ...left
+      .filter((row) => !row.commitmentId || (row.decision === "AUTO" && row.overlapWins.length === 0))
+      .map((row) => row.id),
+  );
+  const releaseRows = left
+    .filter((row) => !removeRows.includes(row.id) && (row.entryId || row.countedMinutes > 0))
+    .map((row) => row.id);
+
+  return { adopt, entries, gone, saved, rows, removeRows, releaseRows };
+}
+
+function isInStep(work: ReturnType<typeof workOut>): boolean {
+  return (
+    work.adopt.length +
+      work.entries.length +
+      work.gone.length +
+      work.rows.length +
+      work.removeRows.length +
+      work.releaseRows.length ===
+    0
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Writing it
+// ---------------------------------------------------------------------------
+
+/** The project's "Project meetings" task, made the first time it is needed */
+async function meetingsTask(tx: Tx, projectId: string, createdById: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"calendar-task:" + projectId}))`;
+  const select = { id: true, title: true } as const;
+  return (
+    (await tx.projectTask.findFirst({
+      where: { projectId, source: "CALENDAR", isActive: true },
+      select,
+      orderBy: { createdAt: "asc" },
+    })) ??
+    (await tx.projectTask.create({
+      data: { projectId, title: "Project meetings", source: "CALENDAR", createdById },
+      select,
+    }))
+  );
+}
+
+async function createCell(
+  tx: Tx,
+  timesheetId: string,
+  employeeId: string,
+  cell: { date: string; target: CalendarTarget; hours: number },
+  hours: number,
+): Promise<string> {
+  const { target } = cell;
+  const task =
+    target.kind === "projectMeetings" ? await meetingsTask(tx, target.projectId, employeeId) : null;
+  const entry = await tx.timesheetEntry.create({
+    data: {
+      timesheetId,
+      date: toDbDate(cell.date),
+      projectId: target.kind === "projectMeetings" ? target.projectId : null,
+      taskId: task?.id ?? null,
+      category: target.kind === "category" ? target.category : null,
+      title: task?.title ?? targetLabel(target),
+      hours,
+      calendarHours: cell.hours,
+      // Notes are the person's to write; titles are only suggested to them
+      description: "",
+      source: "CALENDAR",
     },
     select: { id: true },
   });
-  if (!sheet) return { ok: false, error: "This meeting isn't on your timesheet." };
+  return entry.id;
+}
 
+async function bringInStep(
+  tx: Tx,
+  owner: CalendarOwner,
+  timesheetId: string,
+  state: CalendarWeekState,
+  now: Date,
+) {
+  const work = workOut(state);
+  const entryIds = new Map([...work.saved].map(([key, cell]) => [key, cell.entryId]));
+
+  for (const { cell, hours } of work.adopt) {
+    await tx.timesheetEntry.update({
+      where: { id: cell.entryId },
+      data: { calendarHours: hours },
+    });
+  }
+  for (const cell of work.gone) {
+    await tx.timesheetEntry.delete({ where: { id: cell.entryId } });
+    entryIds.delete(cellKey(cell));
+  }
+  // Lower ones first, so a day is never over the limit on the way
+  const saved = work.saved;
+  const ordered = [...work.entries].sort(
+    (a, b) =>
+      a.hours - (saved.get(a.cell.key)?.hours ?? 0) - (b.hours - (saved.get(b.cell.key)?.hours ?? 0)),
+  );
+  for (const { cell, hours } of ordered) {
+    const existing = saved.get(cell.key);
+    if (existing && hours === 0) {
+      // No room left on the day at all
+      await tx.timesheetEntry.delete({ where: { id: existing.entryId } });
+      entryIds.delete(cell.key);
+    } else if (existing) {
+      await tx.timesheetEntry.update({
+        where: { id: existing.entryId },
+        data: { hours, calendarHours: cell.hours },
+      });
+    } else {
+      entryIds.set(cell.key, await createCell(tx, timesheetId, owner.employeeId, cell, hours));
+    }
+  }
+
+  await tx.timesheetCalendarItem.deleteMany({ where: { id: { in: work.removeRows } } });
+  await tx.timesheetCalendarItem.updateMany({
+    where: { id: { in: work.releaseRows } },
+    data: { entryId: null, countedMinutes: 0, overlapMinutes: 0, syncedAt: now },
+  });
+  for (const { item, row, want, key } of work.rows) {
+    const data = {
+      ...want,
+      date: toDbDate(want.date),
+      entryId: item.state === "counted" && key ? (entryIds.get(key) ?? null) : null,
+      syncedAt: now,
+    };
+    if (row) {
+      await tx.timesheetCalendarItem.update({
+        where: { id: row.id },
+        // After a decision the version stays, to notice a later move
+        data: row.decision === "AUTO" ? { ...data, scheduleVersion: item.scheduleVersion } : data,
+      });
+    } else {
+      await tx.timesheetCalendarItem.create({
+        data: {
+          ...data,
+          timesheetId,
+          commitmentId: item.id,
+          part: item.part,
+          scheduleVersion: item.scheduleVersion,
+        },
+      });
+    }
+  }
+}
+
+type Change = (tx: Tx, state: CalendarWeekState, timesheetId: string) => Promise<void>;
+
+/**
+ * Locks the week, makes the change (if any) and brings the week in step.
+ * All of it is saved, or nothing.
+ */
+async function changeWeek(
+  owner: CalendarOwner,
+  weekStart: string,
+  now: Date,
+  change?: Change,
+): Promise<CalendarTimeResult> {
   try {
     await prisma.$transaction(async (tx) => {
-      await lockTimesheet(tx, sheet.id);
-      const timesheet = await tx.timesheet.findUniqueOrThrow({
-        where: { id: sheet.id },
-        select: { status: true },
-      });
-      if (!isWeekEditable(timesheet.status)) {
+      const { id, status } = await lockWeek(tx, owner.employeeId, weekStart);
+      if (!isWeekEditable(status)) {
+        // Submitted in the meantime: a plain sync has nothing to do
+        if (!change) return;
         throw new CalendarTimeError(
-          timesheet.status === "APPROVED"
+          status === "APPROVED"
             ? "This week has been approved, so its time can't be changed."
-            : "This week is in review. Only the days a reviewer sent back can be changed.",
+            : "This week is in review, so its calendar time can't be changed.",
         );
       }
-      const notes = await tx.timesheetEntryNote.findMany({
-        where: { commitmentId: input.commitmentId, entry: { timesheetId: sheet.id } },
-        select: { id: true, hours: true, entryId: true },
-      });
-      if (notes.length === 0) {
-        throw new CalendarTimeError("This meeting isn't on your timesheet any more.");
+      const read = async () =>
+        (await readCalendarWeeks(tx, owner, [weekStart], now)).get(weekStart)!;
+      let state = await read();
+      if (change) {
+        await change(tx, state, id);
+        state = await read();
       }
-      for (const entryId of new Set(notes.map((note) => note.entryId))) {
-        const entry = await tx.timesheetEntry.findUniqueOrThrow({
-          where: { id: entryId },
-          include: { notes: { orderBy: { position: "asc" } } },
-        });
-        const removing = notes.filter((note) => note.entryId === entryId);
-        const left = roundHours(
-          Math.max(0, entryHours(entry) - removing.reduce((sum, note) => sum + Number(note.hours), 0)),
-        );
-        if (left === 0) {
-          await tx.timesheetEntry.delete({ where: { id: entryId } });
-          continue;
-        }
-        const kept = entry.notes.filter((note) => !removing.some((r) => r.id === note.id));
-        await tx.timesheetEntryNote.deleteMany({ where: { id: { in: removing.map((r) => r.id) } } });
-        await tx.timesheetEntry.update({
-          where: { id: entryId },
-          data: {
-            hours: left,
-            description: notesSummary(kept.map((note) => ({ hours: Number(note.hours), text: note.text }))),
-          },
-        });
-      }
-    });
+      await bringInStep(tx, owner, id, state, now);
+    }, TX_OPTIONS);
   } catch (error) {
     if (error instanceof CalendarTimeError) return { ok: false, error: error.message };
     throw error;
   }
-
   return { ok: true };
+}
+
+async function audit(
+  tx: Tx,
+  actorId: string,
+  action: string,
+  timesheetId: string,
+  details: Prisma.InputJsonObject,
+) {
+  // Not a TIMESHEET_ action: reviewers don't see these. Ids only, no titles.
+  await tx.auditLog.create({
+    data: { actorId, action, entityType: "Timesheet", entityId: timesheetId, details },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// What the page calls
+// ---------------------------------------------------------------------------
+
+/**
+ * Fills in a week from the person's calendar, when it can still be changed.
+ * Reads first and only writes when something changed.
+ */
+export async function syncCalendarWeek(
+  employee: CalendarEmployee,
+  weekStart: string,
+  now: Date = new Date(),
+): Promise<CalendarTimeResult> {
+  if (!isOpenWeek(weekStart, now)) return INVALID;
+  const owner = await calendarOwner(employee);
+  const state = (await readCalendarWeeks(prisma, owner, [weekStart], now)).get(weekStart)!;
+  if (state.sheet && !isWeekEditable(state.sheet.status)) return { ok: true };
+  if (isInStep(workOut(state))) return { ok: true };
+  return changeWeek(owner, weekStart, now);
+}
+
+export type CalendarChoice = "include" | "remove" | "notAttended";
+const DECISIONS: Record<CalendarChoice, CalendarDecision> = {
+  include: "CONFIRMED",
+  remove: "REMOVED",
+  notAttended: "NOT_ATTENDED",
+};
+/** Which states each choice makes sense in */
+const ALLOWED: Record<CalendarChoice, CalendarItem["state"][]> = {
+  include: ["pending", "allDay", "removed", "notAttended"],
+  remove: ["counted"],
+  notAttended: ["counted", "pending", "removed"],
+};
+
+/**
+ * Takes an activity off the week, marks it as not attended, or puts it (back)
+ * on. The commitment on the calendar never changes.
+ */
+export async function decideCalendarItem(
+  employee: CalendarEmployee,
+  input: { weekStart: string; commitmentId: string; choice: CalendarChoice },
+  now: Date = new Date(),
+): Promise<CalendarTimeResult> {
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !isOpenWeek(input.weekStart, now) ||
+    !isId(input.commitmentId) ||
+    !Object.hasOwn(DECISIONS, input.choice)
+  ) {
+    return INVALID;
+  }
+  const owner = await calendarOwner(employee);
+  return changeWeek(owner, input.weekStart, now, async (tx, state, timesheetId) => {
+    const items = state.plan.items.filter((item) => item.id === input.commitmentId);
+    if (items.length === 0) {
+      throw new CalendarTimeError("This isn't on your calendar for this week any more. Reload the page.");
+    }
+    if (!ALLOWED[input.choice].includes(items[0].state)) {
+      throw new CalendarTimeError(items[0].reason);
+    }
+    const decision = DECISIONS[input.choice];
+    for (const item of items) {
+      await tx.timesheetCalendarItem.upsert({
+        where: {
+          timesheetId_commitmentId_part: {
+            timesheetId,
+            commitmentId: item.id,
+            part: item.part,
+          },
+        },
+        update: { decision, decidedAt: now, scheduleVersion: item.scheduleVersion },
+        create: {
+          timesheetId,
+          commitmentId: item.id,
+          part: item.part,
+          date: toDbDate(item.date),
+          startsAt: item.startsAt,
+          endsAt: item.endsAt,
+          scheduleVersion: item.scheduleVersion,
+          decision,
+          decidedAt: now,
+        },
+      });
+    }
+    if (input.choice !== "include") await removeLinkedNotes(tx, timesheetId, input.commitmentId);
+    await audit(tx, owner.employeeId, `CALENDAR_TIME_${decision}`, timesheetId, {
+      commitmentId: input.commitmentId,
+    });
+  });
+}
+
+/**
+ * Hours from before auto-fill are a note linked to the meeting, inside a cell
+ * the person filled in. The note goes, and the cell loses its hours.
+ */
+async function removeLinkedNotes(tx: Tx, timesheetId: string, commitmentId: string) {
+  const entries = await tx.timesheetEntry.findMany({
+    where: { timesheetId, notes: { some: { commitmentId } } },
+    include: { notes: { orderBy: { position: "asc" } } },
+  });
+  for (const entry of entries) {
+    const going = entry.notes.filter((note) => note.commitmentId === commitmentId);
+    const kept = entry.notes.filter((note) => note.commitmentId !== commitmentId);
+    const removed = going.reduce((sum, note) => sum + Number(note.hours), 0);
+    const hours = roundHours(Math.max(0, Number(entry.hours ?? 0) - removed));
+    if (hours === 0) {
+      await tx.timesheetEntry.delete({ where: { id: entry.id } });
+      continue;
+    }
+    await tx.timesheetEntryNote.deleteMany({ where: { id: { in: going.map((note) => note.id) } } });
+    await tx.timesheetEntry.update({
+      where: { id: entry.id },
+      data: {
+        hours,
+        description: notesSummary(
+          kept.map((note) => ({ hours: Number(note.hours), text: note.text })),
+        ),
+        ...(entry.calendarHours === null
+          ? {}
+          : { calendarHours: roundHours(Math.max(0, Number(entry.calendarHours) - removed)) }),
+      },
+    });
+  }
+}
+
+/**
+ * Two activities of different rows had the same time: the person says which
+ * one it was. The shared time goes to that one's row.
+ */
+export async function chooseOverlap(
+  employee: CalendarEmployee,
+  input: { weekStart: string; date: string; commitmentId: string; overIds: string[] },
+  now: Date = new Date(),
+): Promise<CalendarTimeResult> {
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !isOpenWeek(input.weekStart, now) ||
+    !isValidDate(input.date) ||
+    !isId(input.commitmentId) ||
+    !Array.isArray(input.overIds) ||
+    input.overIds.length === 0 ||
+    input.overIds.length > 50 ||
+    !input.overIds.every(isId)
+  ) {
+    return INVALID;
+  }
+  const owner = await calendarOwner(employee);
+  return changeWeek(owner, input.weekStart, now, async (tx, state, timesheetId) => {
+    const asked = [input.commitmentId, ...input.overIds].sort().join();
+    const overlap = state.plan.overlaps.find(
+      (item) =>
+        item.date === input.date &&
+        item.options.map((option) => option.commitmentId).sort().join() === asked,
+    );
+    if (!overlap) throw new CalendarTimeError(STALE);
+    // Rows exist for every counted activity once the week has been synced
+    await bringInStep(tx, owner, timesheetId, state, now);
+    const rows = await tx.timesheetCalendarItem.findMany({
+      where: { timesheetId, commitmentId: { in: [input.commitmentId, ...input.overIds] } },
+      select: { id: true, commitmentId: true, overlapWins: true },
+    });
+    for (const row of rows) {
+      const isChosen = row.commitmentId === input.commitmentId;
+      await tx.timesheetCalendarItem.update({
+        where: { id: row.id },
+        data: {
+          overlapWins: isChosen
+            ? [...new Set([...row.overlapWins, ...input.overIds])]
+            : row.overlapWins.filter((id) => id !== input.commitmentId),
+          ...(isChosen ? { decidedAt: now } : {}),
+        },
+      });
+    }
+    await audit(tx, owner.employeeId, "CALENDAR_TIME_OVERLAP_CHOSEN", timesheetId, {
+      commitmentId: input.commitmentId,
+      over: input.overIds,
+      minutes: overlap.minutes,
+    });
+  });
+}
+
+export type ReviewChoice = "calendar" | "keep" | "restore";
+
+/**
+ * The calendar changed under hours the person entered or changed. calendar =
+ * take that change; keep = leave my hours and stop asking; restore = drop my
+ * change and go back to exactly the calendar's hours.
+ */
+export async function reviewCalendarCell(
+  employee: CalendarEmployee,
+  input: {
+    weekStart: string;
+    date: string;
+    row: RowRef;
+    choice: ReviewChoice;
+    /** The calendar's hours the person saw */
+    calendar: number;
+  },
+  now: Date = new Date(),
+): Promise<CalendarTimeResult> {
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !isOpenWeek(input.weekStart, now) ||
+    !isValidDate(input.date) ||
+    !weekDates(input.weekStart).includes(input.date) ||
+    typeof input.row !== "object" ||
+    input.row === null ||
+    !(isId(input.row.taskId) || isInternalCategory(input.row.category)) ||
+    !["calendar", "keep", "restore"].includes(input.choice) ||
+    typeof input.calendar !== "number"
+  ) {
+    return INVALID;
+  }
+  const rowId = input.row.taskId ? `task:${input.row.taskId}` : `cat:${input.row.category}`;
+  const owner = await calendarOwner(employee);
+  return changeWeek(owner, input.weekStart, now, async (tx, state, timesheetId) => {
+    const cell = state.cells.find((item) => item.rowId === rowId && item.date === input.date);
+    const calendar =
+      (cell && state.plan.cells.find((item) => item.key === cellKey(cell))?.hours) ?? 0;
+    if (!cell || roundHours(input.calendar) !== calendar) throw new CalendarTimeError(STALE);
+    if (input.choice === "restore" ? !cell.fromCalendar : cellOutcome(calendar, cell) !== "review") {
+      throw new CalendarTimeError(STALE);
+    }
+
+    const entry = { where: { id: cell.entryId } };
+    const hours =
+      input.choice === "keep"
+        ? cell.hours
+        : input.choice === "restore"
+          ? calendar
+          : hoursAfterReview(calendar, cell);
+    if (input.choice === "keep") {
+      await tx.timesheetEntry.update({
+        ...entry,
+        data: { calendarHours: calendar, ...(cell.fromCalendar ? { editedByUser: true } : {}) },
+      });
+    } else if (hours === 0) {
+      await tx.timesheetEntry.delete(entry);
+    } else {
+      if (cell.notedHours > hours) {
+        throw new CalendarTimeError(
+          `Your notes on this day add up to ${formatDuration(cell.notedHours)}. Shorten them to ${formatDuration(hours)} first.`,
+        );
+      }
+      const others = (dayHours(state.sheet).get(cell.date) ?? 0) - cell.hours;
+      const problem = checkCell({ hours, notes: [] }, others);
+      if (problem) throw new CalendarTimeError(problem);
+      await tx.timesheetEntry.update({
+        ...entry,
+        data: {
+          hours,
+          calendarHours: calendar,
+          source: "CALENDAR",
+          editedByUser: hours !== calendar,
+        },
+      });
+    }
+    await audit(tx, owner.employeeId, `CALENDAR_TIME_${input.choice.toUpperCase()}`, timesheetId, {
+      entryId: cell.entryId,
+      before: cell.hours,
+      after: hours,
+      calendar,
+    });
+  });
+}
+
+/** Marks one of the person's own personal commitments as work, or as private */
+export async function classifyPersonalItem(
+  employee: CalendarEmployee,
+  input: { weekStart: string; commitmentId: string; countsAsWork: boolean },
+  now: Date = new Date(),
+): Promise<CalendarTimeResult> {
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !isOpenWeek(input.weekStart, now) ||
+    !isId(input.commitmentId) ||
+    typeof input.countsAsWork !== "boolean"
+  ) {
+    return INVALID;
+  }
+  const owner = await calendarOwner(employee);
+  return changeWeek(owner, input.weekStart, now, async (tx) => {
+    const { count } = await tx.commitment.updateMany({
+      where: { id: input.commitmentId, category: "PERSONAL", createdById: owner.employeeId },
+      data: { countsAsWork: input.countsAsWork, updatedById: owner.employeeId },
+    });
+    if (count === 0) {
+      throw new CalendarTimeError("Only your own personal commitments can be changed here.");
+    }
+  });
 }

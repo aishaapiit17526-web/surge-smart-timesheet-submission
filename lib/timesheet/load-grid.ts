@@ -368,6 +368,12 @@ export async function loadTimesheetGrid(
       cell.notes.push(...notes);
       // Old rows can hold several entries a day; only grid cells keep the id
       cell.entryId = row.ref ? entry.id : null;
+      if (row.ref && entry.source === "CALENDAR") {
+        cell.calendar = {
+          hours: Number(entry.calendarHours ?? 0),
+          edited: entry.editedByUser,
+        };
+      }
       cell.returned = returnedEntries.get(entry.id) ?? cell.returned;
     }
 
