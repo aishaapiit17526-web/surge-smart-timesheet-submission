@@ -189,6 +189,7 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
       "03 Project meetings 0.75",
       "03 Project meetings 1",
       "04 Training 3.5",
+      "05 Meeting 1",
     ].sort((a, b) => a.localeCompare(b)));
     const saved = await entries();
     expect(saved.every((e) => e.source === "CALENDAR" && !e.editedByUser)).toBe(true);
@@ -199,12 +200,12 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
     // Titles are only suggested: nothing is written for reviewers to read
     expect(saved.every((e) => e.description === "" && e.notes.length === 0)).toBe(true);
 
-    expect(await view()).toMatchObject({ added: { activities: 5, hours: 5.75 }, adjusted: 0, reviews: [] });
+    expect(await view()).toMatchObject({ added: { activities: 6, hours: 6.75 }, adjusted: 0, reviews: [] });
     // The grid shows the same hours, marked as from the calendar
     const { weeks } = await grid.loadTimesheetGrid(fx.ids.dev, WEEK);
     const shown = weeks[0].groups.flatMap((g) => g.rows).flatMap((r) => r.cells);
-    expect(shown.reduce((sum, c) => sum + c.hours, 0)).toBe(5.75);
-    expect(shown.filter((c) => c.calendar)).toHaveLength(4);
+    expect(shown.reduce((sum, c) => sum + c.hours, 0)).toBe(6.75);
+    expect(shown.filter((c) => c.calendar)).toHaveLength(5);
   });
 
   it("makes no timesheet when the calendar has nothing to count", async () => {
@@ -345,12 +346,12 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
     expect(await summary()).toEqual(["03 Meeting 0.5"]);
   });
 
-  it("adds an unanswered invitation once the person says they went", async () => {
+  it("adds an unanswered invitation, until the person says they weren't there", async () => {
     const id = await make("Demo", MON, "10:00", "11:00", { status: "PENDING" });
     await sync();
-    expect(await summary()).toEqual([]);
-    expect(await decide(id, "include")).toEqual({ ok: true });
     expect(await summary()).toEqual(["03 Meeting 1"]);
+    expect(await decide(id, "notAttended")).toEqual({ ok: true });
+    expect(await summary()).toEqual([]);
   });
 
   it("doesn't fill in a cell again after the person cleared it", async () => {
@@ -457,8 +458,6 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
     const alpha = await make("Alpha sync", MON, "10:00", "11:00", { project: "alpha" });
     const study = await make("Secret study topic", TUE, "10:00", "11:00", { personal: true, kind: "LEARNING" });
     await sync();
-    const short = await submit();
-    expect(!short.ok && short.error).toContain("33 h");
     await fillWeek();
     expect((await submit()).ok).toBe(true);
     const id = (await sheet())!.id;

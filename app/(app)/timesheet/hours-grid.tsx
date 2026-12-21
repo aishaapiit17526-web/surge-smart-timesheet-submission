@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarIcon, LockIcon } from "@/components/layout/icons";
+import { CalendarIcon, LockIcon, PencilIcon } from "@/components/layout/icons";
 import {
   MAX_DAY_HOURS,
   cellCalendarHours,
@@ -21,10 +21,11 @@ import { CellEditor } from "./cell-editor";
 import { WeekChipLabel } from "./week-picker";
 
 const COLUMNS =
-  "grid grid-cols-[minmax(190px,1.7fr)_repeat(5,minmax(78px,1fr))_64px] gap-2";
-/** Narrower columns while the calendar is beside the grid (1200px and wider) */
+  "grid grid-cols-[minmax(96px,0.8fr)_minmax(150px,1.4fr)_repeat(5,minmax(78px,1fr))_64px] gap-2";
+/** Narrower while the calendar is beside the grid (1200px and wider): the
+    project goes on a line of its own above its rows */
 const COMPACT_COLUMNS =
-  "grid grid-cols-[minmax(190px,1.7fr)_repeat(5,minmax(78px,1fr))_64px] wide:grid-cols-[minmax(130px,1.3fr)_repeat(5,minmax(58px,1fr))_48px] gap-2";
+  "grid grid-cols-[minmax(96px,0.8fr)_minmax(150px,1.4fr)_repeat(5,minmax(78px,1fr))_64px] wide:grid-cols-[minmax(130px,1.3fr)_repeat(5,minmax(58px,1fr))_48px] gap-2";
 
 /**
  * Hours by task: one row per task (and per internal category), one column
@@ -135,11 +136,12 @@ export function HoursGrid({
 
       {/* Scrolls sideways on small screens; the form opens as a sheet there */}
       <div className="max-desktop:overflow-x-auto">
-        <div className={compact ? "wide:min-w-[520px] min-w-[720px]" : "min-w-[720px]"}>
+        <div className={compact ? "wide:min-w-[520px] min-w-[780px]" : "min-w-[780px]"}>
           <div
             className={`${columns} border-row-line items-end border-b`}
           >
-            <span className="text-sub pb-2 text-[11px]">Task</span>
+            <span className={`text-sub pb-2 text-[11px] ${compact ? "wide:hidden" : ""}`}>Project</span>
+            <span className="text-sub pb-2 text-[11px]">Activity</span>
             {days.map((date) => {
               const { weekday, day, month } = dateParts(date);
               const off = week.nonWorkingDays.find((d) => d.date === date);
@@ -178,15 +180,23 @@ export function HoursGrid({
             </p>
           )}
 
-          {groups.map((group) => (
-            <div key={group.id}>
-              {/* No headings: each row's own line says what it is for. Meeting,
-                  Training and Other come after a slightly bigger gap. */}
-              <div className={group.id === "internal" ? "pt-5" : "pt-3"} />
-              {group.rows.map((row) => {
+          {groups.map((group, index) => (
+            <div
+              key={group.id}
+              className={`py-2 ${index > 0 ? "border-row-line border-t" : ""}`}
+            >
+              {compact && (
+                <div className="max-wide:hidden pb-0.5">
+                  <GroupName group={group} />
+                </div>
+              )}
+              {group.rows.map((row, rowIndex) => {
                 const total = row.cells.reduce((sum, cell) => sum + cell.hours, 0);
                 return (
                   <div key={row.id} className={`${columns} items-center py-1`}>
+                    <div className={`min-w-0 ${compact ? "wide:hidden" : ""}`}>
+                      {rowIndex === 0 && <GroupName group={group} />}
+                    </div>
                     <div className="min-w-0">
                       <p className="text-ink m-0 text-[13px] font-medium">
                         {row.key && (
@@ -263,7 +273,9 @@ export function HoursGrid({
           <div
             className={`${columns} border-row-line mt-2 items-start border-t pt-3`}
           >
-            <span className="text-ink font-semibold">Day total</span>
+            <span className={`text-ink font-semibold ${compact ? "wide:col-span-1" : ""} col-span-2`}>
+              Day total
+            </span>
             {shownTotals.map((hours, day) => (
               <span key={days[day]} className="text-center">
                 <span className="text-ink block text-[15px] font-semibold">
@@ -288,8 +300,70 @@ export function HoursGrid({
         </div>
       </div>
 
+      <GridLegend groups={groups} toCheck={toCheck.size > 0} />
     </section>
   );
+}
+
+/** The project a group of rows is for */
+function GroupName({ group }: { group: GridGroup }) {
+  const internal = group.id === "internal";
+  return (
+    <p className="text-ink m-0 flex items-baseline gap-2 text-[12.5px] font-semibold">
+      <span
+        aria-hidden="true"
+        className={`size-1.5 flex-none rounded-full ${internal ? "bg-sub" : "bg-brand"}`}
+      />
+      <span className="min-w-0 wrap-break-word">
+        {internal ? "Internal" : group.name}
+        {internal && <span className="text-sub block text-[11px] font-normal">Not a project</span>}
+      </span>
+    </p>
+  );
+}
+
+/** What the signs in the cells mean: only the ones this week has */
+function GridLegend({ groups, toCheck }: { groups: GridGroup[]; toCheck: boolean }) {
+  const cells = groups.flatMap((group) => group.rows.flatMap((row) => row.cells));
+  const signs = [
+    cells.some(isFromCalendar) && {
+      text: "Filled from your calendar",
+      icon: <CalendarIcon size={13} />,
+      tone: "text-brand",
+    },
+    cells.some((cell) => cell.calendar?.edited) && {
+      text: "Changed by you",
+      icon: <PencilIcon size={13} />,
+      tone: "text-sub",
+    },
+    toCheck && { text: "The calendar changed", icon: <b>!</b>, tone: "text-brand" },
+    cells.some(hasOwnNote) && {
+      text: "Note",
+      icon: <span className="bg-body size-1.5 rounded-full" />,
+      tone: "",
+    },
+  ].filter((sign) => sign !== false);
+  if (signs.length === 0) return null;
+  return (
+    <ul className="border-row-line text-sub m-0 mt-4 flex list-none flex-wrap gap-x-5 gap-y-1.5 border-t p-0 pt-3 text-[11.5px]">
+      {signs.map((sign) => (
+        <li key={sign.text} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className={`flex ${sign.tone}`}>
+            {sign.icon}
+          </span>
+          {sign.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function isFromCalendar(cell: GridCell): boolean {
+  return cell.hours > 0 && (cellCalendarHours(cell) > 0 || !!cell.calendar);
+}
+
+function hasOwnNote(cell: GridCell): boolean {
+  return cell.notes.some((note) => !note.commitmentId);
 }
 
 /** ", including 1 h from your calendar", or "" */
@@ -335,20 +409,26 @@ function CellButton({
   onClick: () => void;
 }) {
   const empty = cell.hours === 0;
-  const fromCalendar = cellCalendarHours(cell) > 0 || !!cell.calendar;
+  const fromCalendar = isFromCalendar(cell);
   const base = `focus-ring relative h-[46px] w-full rounded-xl text-[15px] font-semibold ${
     highlighted ? "ring-ink ring-2 ring-offset-2 ring-offset-transparent" : ""
   }`;
-  // A small calendar sign before the hours when some came from the calendar
+  // A calendar in the corner when the calendar filled hours in, and a pencil
+  // when the person changed them afterwards
   const hoursText = (
-    <span className="inline-flex items-center justify-center gap-1.5">
+    <>
+      {formatCellHours(cell.hours)}
       {fromCalendar && (
-        <span aria-hidden="true" className="text-sub flex">
-          <CalendarIcon size={14} />
+        <span aria-hidden="true" className="text-brand absolute top-1.5 right-1.5 flex">
+          <CalendarIcon size={13} />
         </span>
       )}
-      {formatCellHours(cell.hours)}
-    </span>
+      {fromCalendar && cell.calendar?.edited && (
+        <span aria-hidden="true" className="text-sub absolute bottom-1.5 left-1.5 flex">
+          <PencilIcon size={11} />
+        </span>
+      )}
+    </>
   );
   const tooltip = fromCalendar
     ? `${formatDuration(cell.hours)}${calendarNote(cell)}${cell.calendar?.edited ? ", changed by you" : ""}`
@@ -383,9 +463,11 @@ function CellButton({
     ? "border-2 border-ink bg-surface text-ink"
     : empty
       ? "border border-dashed border-ink/16 bg-ink/3 text-sub"
-      : editable || cell.returned
-        ? "border border-ink/12 bg-surface/75 text-ink"
-        : "border border-ink/8 bg-ink/4 text-ink";
+      : fromCalendar
+        ? "border border-brand/25 bg-brand/7 text-ink"
+        : editable || cell.returned
+          ? "border border-ink/12 bg-surface/75 text-ink"
+          : "border border-ink/8 bg-ink/4 text-ink";
 
   return (
     <button
@@ -407,10 +489,10 @@ function CellButton({
           !
         </span>
       )}
-      {cell.notes.some((note) => !note.commitmentId) && (
+      {hasOwnNote(cell) && (
         <span
           aria-hidden="true"
-          className="bg-body absolute top-1.5 right-[7px] size-1.5 rounded-full"
+          className={`bg-body absolute right-[9px] size-1.5 rounded-full ${fromCalendar ? "bottom-2" : "top-1.5"}`}
         />
       )}
     </button>

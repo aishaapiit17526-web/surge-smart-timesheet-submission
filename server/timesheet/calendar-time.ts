@@ -383,9 +383,9 @@ const DECISIONS: Record<CalendarChoice, CalendarDecision> = {
 };
 /** Which states each choice makes sense in */
 const ALLOWED: Record<CalendarChoice, CalendarItem["state"][]> = {
-  include: ["pending", "allDay", "removed", "notAttended"],
+  include: ["allDay", "removed", "notAttended"],
   remove: ["counted"],
-  notAttended: ["counted", "pending", "removed"],
+  notAttended: ["counted", "removed"],
 };
 
 /**

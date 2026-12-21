@@ -10,7 +10,7 @@ import {
   useState,
   useTransition,
 } from "react";
-import { CalendarIcon, TickIcon } from "@/components/layout/icons";
+import { CalendarIcon, PencilIcon, TickIcon } from "@/components/layout/icons";
 
 import { closeToast, setToastButton, showToast } from "@/components/ui/toast";
 import { TimesheetAlerts } from "@/components/layout/timesheet-alerts";
@@ -19,6 +19,7 @@ import { openQuestions, type CalendarWeekView } from "@/lib/timesheet/calendar-a
 import { previewCopy } from "@/lib/timesheet/copy-week";
 import {
   STANDARD_WEEK_HOURS,
+  cellCalendarHours,
   formatCellHours,
   formatDuration,
   gridDayTotals,
@@ -113,6 +114,9 @@ export function TimesheetScreen({
   const week = weeks.find((item) => item.weekStart === selected) ?? weeks[0];
   const dayTotals = gridDayTotals(week.groups);
   const total = dayTotals.reduce((sum, hours) => sum + hours, 0);
+  const calendarTotal = week.groups
+    .flatMap((group) => group.rows.flatMap((row) => row.cells))
+    .reduce((sum, cell) => sum + cellCalendarHours(cell), 0);
   const target = week.targetHours;
   // Only hours above the week's target count as overtime
   const overtime = weekOvertime(dayTotals, target);
@@ -507,6 +511,20 @@ export function TimesheetScreen({
                 />
               )}
             </div>
+            {calendarTotal > 0 && (
+              <p className="text-body m-0 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="text-brand flex">
+                    <CalendarIcon size={14} />
+                  </span>
+                  From calendar {formatCellHours(calendarTotal)} h
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <PencilIcon size={14} />
+                  Entered by you {formatCellHours(total - calendarTotal)} h
+                </span>
+              </p>
+            )}
             {overtime > 0 && (
               <span className="bg-danger-bg text-danger rounded-full px-3 py-1 text-xs font-semibold">
                 {formatDuration(overtime)} overtime

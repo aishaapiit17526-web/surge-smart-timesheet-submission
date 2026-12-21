@@ -11,8 +11,8 @@
  * - Personal commitments count only when the person marked them as work, and
  *   never go to a project. Titles are never looked at.
  * - Not counted: declined, cancelled, not attended, taken off, leave,
- *   deadlines and reminders. An unanswered invitation and an all-day
- *   commitment wait until the person says they count.
+ *   deadlines and reminders. An invitation counts even when it wasn't
+ *   answered; an all-day commitment waits until the person says it counts.
  * - Time that overlaps is counted once. So is time already logged with a
  *   start and end time (entries from the old calendar). When the overlapping
  *   activities belong to different rows, the shared time waits for the person
@@ -86,8 +86,6 @@ export type CalendarTarget =
 export type CalendarItemState =
   /** On the timesheet (or its time overlaps one that is) */
   | "counted"
-  /** Would count, but the person has to say they went */
-  | "pending"
   /** All day: only counts, as a normal day, when the person says so */
   | "allDay"
   /** Hasn't ended yet */
@@ -124,7 +122,8 @@ export interface CalendarItem {
   /** "10:00–10:45" or "All day" */
   timeLabel: string;
   scopeName: string | null;
-  myStatus: ParticipantStatus;
+  /** An invitation they haven't answered: it counts, unless they weren't there */
+  unanswered: boolean;
   startsAt: string;
   endsAt: string;
   scheduleVersion: number;
@@ -263,10 +262,7 @@ function stateOf(
   if (decision === "REMOVED") return "removed";
   if (decision === "NOT_ATTENDED") return "notAttended";
   if (c.end.getTime() > now.getTime()) return "future";
-  if (decision !== "CONFIRMED") {
-    if (c.allDay) return "allDay";
-    if (c.myStatus === "PENDING" && !c.isOrganiser) return "pending";
-  }
+  if (c.allDay && decision !== "CONFIRMED") return "allDay";
   return "counted";
 }
 
@@ -364,7 +360,7 @@ export function planCalendarWeek({
           ? "All day"
           : `${minutesLabel(part.startMinutes)}–${minutesLabel(part.endMinutes)}`,
         scopeName: c.scopeName,
-        myStatus: c.myStatus,
+        unanswered: c.myStatus === "PENDING" && !c.isOrganiser,
         startsAt: c.start.toISOString(),
         endsAt: c.end.toISOString(),
         scheduleVersion: c.scheduleVersion,
@@ -482,10 +478,11 @@ function reasonFor(item: CalendarItem): string {
           `${formatMinutes(item.contestedMinutes)} overlaps an activity on another row. Choose which one it was.`,
         );
       }
+      if (item.unanswered) {
+        parts.push("You didn't answer this invitation. If you weren't there, choose Not attended.");
+      }
       return parts.join(" ");
     }
-    case "pending":
-      return "You haven't answered this invitation, so it isn't counted. Add it if you went.";
     case "allDay":
       return `All-day items aren't counted for you. Add it as a normal day (${STANDARD_DAY_HOURS} h) if you worked on it.`;
     case "future":

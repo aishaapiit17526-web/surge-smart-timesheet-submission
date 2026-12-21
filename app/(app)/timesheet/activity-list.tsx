@@ -23,11 +23,6 @@ export function choicesFor(item: CalendarItem): { choice: ActivityChoice; label:
         { choice: "remove", label: "Remove" },
         { choice: "notAttended", label: "Not attended" },
       ];
-    case "pending":
-      return [
-        { choice: "include", label: "I went, add it" },
-        { choice: "notAttended", label: "Not attended" },
-      ];
     case "allDay":
       return [{ choice: "include", label: "Add as a day" }];
     case "removed":
@@ -43,7 +38,6 @@ export function activityStatus(item: CalendarItem): string {
   switch (item.state) {
     case "counted":
       return item.contestedMinutes > 0 ? "Choose" : formatMinutes(item.countedMinutes);
-    case "pending":
     case "allDay":
       return "Not added";
     case "future":

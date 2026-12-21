@@ -434,7 +434,7 @@ function lockedView(state: CalendarWeekState): CalendarWeekView {
         reason: `On this timesheet: ${cell.rowLabel}.`,
       };
     }
-    const waits = ["counted", "pending", "allDay", "future"].includes(item.state);
+    const waits = ["counted", "allDay", "future"].includes(item.state);
     return {
       ...item,
       ...none,
@@ -464,7 +464,7 @@ function lockedView(state: CalendarWeekState): CalendarWeekView {
       allDay: false,
       timeLabel: `${minutesLabel(from)}–${minutesLabel(end)}`,
       scopeName: null,
-      myStatus: "ACCEPTED",
+      unanswered: false,
       startsAt: row.startsAt.toISOString(),
       endsAt: row.endsAt.toISOString(),
       scheduleVersion: row.scheduleVersion,

@@ -15,8 +15,9 @@ submitted or approved automatically, and all hours stay editable.
 | Personal activity marked **Work** in the calendar form | Meeting, Training or Other, never a project |
 
 Not counted: private and unmarked personal activities, declined, cancelled,
-deadlines, reminders, leave, and anything that hasn't ended yet. An unanswered
-invitation or an all-day activity waits until the employee says it counts.
+deadlines, reminders, leave, and anything that hasn't ended yet. An invitation
+counts even if it was never answered; the employee can mark it as not attended.
+An all-day activity waits until the employee says it counts.
 Titles are never used to decide.
 
 ## How hours are worked out

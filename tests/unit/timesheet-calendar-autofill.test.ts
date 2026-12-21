@@ -167,16 +167,21 @@ describe("which activities count, and where", () => {
     expect(result.cells).toEqual([]);
   });
 
-  it("waits for an answer to an invitation, except for the organiser", () => {
+  it("counts an invitation even when it was never answered", () => {
     const invited = activity(MON, "09:00", "10:00", { myStatus: "PENDING" });
     const mine = activity(MON, "10:00", "11:00", { myStatus: "PENDING", isOrganiser: true });
-    expect(plan([invited, mine]).items.map((item) => item.state)).toEqual(["pending", "counted"]);
-    expect(total(plan([invited, mine], [decided(invited, "CONFIRMED")]))).toBe(2);
+    expect(plan([invited, mine]).items.map((item) => item.state)).toEqual(["counted", "counted"]);
+    expect(total(plan([invited, mine]))).toBe(2);
+    expect(total(plan([invited, mine], [decided(invited, "NOT_ATTENDED")]))).toBe(1);
   });
 
-  it("asks again when a confirmed meeting has moved since", () => {
-    const c = activity(MON, "09:00", "10:00", { myStatus: "PENDING", scheduleVersion: 2 });
-    expect(plan([c], [decided(c, "CONFIRMED", { scheduleVersion: 1 })]).items[0].state).toBe("pending");
+  it("asks again when a confirmed all-day activity has moved since", () => {
+    const c = activity(MON, "09:00", "10:00", {
+      allDay: true,
+      reservesWholeDay: true,
+      scheduleVersion: 2,
+    });
+    expect(plan([c], [decided(c, "CONFIRMED", { scheduleVersion: 1 })]).items[0].state).toBe("allDay");
   });
 
   it("waits until an activity has ended, in Colombo time", () => {

@@ -375,8 +375,8 @@ function EventBlock({
     <button
       type="button"
       data-cat={item.category}
-      data-pending={item.state === "pending" ? "" : undefined}
-      data-muted={counted || item.state === "pending" || item.state === "future" ? undefined : ""}
+      data-pending={item.unanswered && counted ? "" : undefined}
+      data-muted={counted || item.state === "future" ? undefined : ""}
       data-focused={focused ? "" : undefined}
       aria-label={`${item.title}, ${shortDate(item.date)}, ${item.timeLabel}: ${counted ? "on your timesheet" : activityStatus(item)}`}
       title={`${item.title} · ${item.timeLabel}`}
