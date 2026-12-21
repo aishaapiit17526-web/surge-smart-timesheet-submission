@@ -128,14 +128,29 @@ enum InternalCategory {
   TRAINING
   ADMIN
   OTHER
+  // Only shown when there are hours on them
+  RESEARCH
+  DOCUMENTATION
+}
+
+// What a personal commitment that is work was spent on. It decides which
+// timesheet row its hours go to.
+enum WorkCategory {
+  FOCUS
+  MEETING
+  LEARNING
+  RESEARCH
+  DOCUMENTATION
+  TESTING
+  OTHER
 }
 
 // Where a project task came from: Jira, or added by the Project Manager
 enum TaskSource {
   JIRA
   MANUAL
-  // "Project meetings": made on demand when someone adds a project meeting
-  // from their calendar to the timesheet, so the project manager reviews it
+  // "Project meetings", "Development" and so on: made on demand when calendar
+  // time goes to a project, so the project manager reviews it
   CALENDAR
 }
 
@@ -233,6 +248,7 @@ model Project {
   entries          TimesheetEntry[]
   // Calendar (back-relation only, no SQL change)
   commitments      Commitment[]
+  personalWork Commitment[] @relation("CommitmentWorkProject")
   // Timesheet approvals (back-relation only, no SQL change)
   timesheetReviews TimesheetReview[]
   // Timesheet grid: the rows people log hours against
@@ -419,6 +435,8 @@ model ProjectTask {
   title       String
   status      String? // e.g. "In Progress", as Jira or the PM shows it
   source      TaskSource       @default(MANUAL)
+  // CALENDAR tasks only: which calendar time they hold. null = meetings.
+  workCategory WorkCategory?
   // Who the task is for. Their grid shows it as a row automatically.
   assigneeId  String?
   assignee    EmployeeProfile? @relation("TaskAssignee", fields: [assigneeId], references: [id])
@@ -579,6 +597,11 @@ model Commitment {
   // Personal commitments only: true = work, counts on the timesheet; false =
   // private; null = made before this was asked, treated as private.
   countsAsWork     Boolean?
+  // Personal work only: what it was, and optionally the project it was for.
+  // null = follow the kind. The project's managers see only the hours.
+  workCategory     WorkCategory?
+  workProjectId    String?
+  workProject      Project?           @relation("CommitmentWorkProject", fields: [workProjectId], references: [id], onDelete: SetNull)
   title            String             @db.VarChar(200)
   description      String?            @db.VarChar(4000)
   location         String?            @db.VarChar(300)
@@ -617,6 +640,7 @@ model Commitment {
 
   @@index([startsAt, endsAt])
   @@index([projectId])
+  @@index([workProjectId])
   @@index([departmentId])
   @@index([category, status])
 }

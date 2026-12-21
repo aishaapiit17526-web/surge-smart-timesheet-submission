@@ -962,6 +962,12 @@
 }
 
 /* Dialogs & drawers */
+/* A calendar dialog on another page: only the dialog, no page around it */
+.sc.sc-layer {
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
 .sc-overlay {
   position: fixed;
   inset: 0;
@@ -1081,6 +1087,21 @@
   display: grid;
   grid-template-columns: 1.3fr 1fr 1fr;
   gap: 10px;
+}
+.sc-row2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 10px;
+}
+/* What personal commitments are for, on the form */
+.sc-info {
+  margin: 0 0 18px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--sc-personal-bg);
+  color: var(--sc-personal-fg);
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 .sc-check {
   display: flex;

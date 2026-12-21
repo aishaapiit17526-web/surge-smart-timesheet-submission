@@ -27,6 +27,7 @@ import type {
   EmployeeProfile,
   ParticipantStatus,
 } from "@/generated/prisma/client";
+import type { WorkCategory } from "@/lib/calendar/kinds";
 import { prisma } from "@/lib/prisma";
 import { colomboDayBounds, colomboLocalToUtc } from "@/lib/calendar/time";
 import {
@@ -106,6 +107,8 @@ interface Activity {
   title: string;
   scope: Scope;
   kind?: CommitmentKind;
+  /** Personal work: its activity category, and the project it is for */
+  work?: [WorkCategory, "EDU"?];
   where?: string;
   status?: ParticipantStatus;
   cancelled?: boolean;
@@ -136,6 +139,12 @@ function developerWeek(weeksAgo: number): Activity[] {
       }),
     ),
     a("planning", 0, "10:00", "11:30", "EduTrack – Sprint Planning", "EDU", { where: ROOM }),
+    // Personal work the person planned for a project: goes to Development
+    a("dev-focus", 0, "15:30", "17:30", "EduTrack Development Focus", "work", {
+      kind: "FOCUS",
+      work: ["FOCUS", "EDU"],
+      where: "Desk",
+    }),
     a("tech-sync", 0, "14:00", "15:00", "Technology Department Sync", "Technology", { where: ONLINE }),
     // Two projects at the same time from 10:30 to 11:00: the person chooses
     a("api-design", 1, "10:00", "11:00", "FitPulse – API Design Review", "FIT", { where: ROOM }),
@@ -150,12 +159,18 @@ function developerWeek(weeksAgo: number): Activity[] {
     }),
     a("focus", 3, "09:30", "11:30", "Focus Time – Enrolment API", "EDU", { kind: "FOCUS" }),
     a("fit-review", 3, "14:00", "15:00", "FitPulse – Sprint Review", "FIT", { cancelled: true }),
-    a("study", 3, "15:00", "16:30", "Study: PostgreSQL Indexing Course", "work", { kind: "LEARNING" }),
+    a("study", 3, "15:00", "16:30", "Study: PostgreSQL Indexing Course", "work", {
+      kind: "LEARNING",
+      work: ["LEARNING"],
+    }),
     a("rehearsal", 4, "10:00", "11:00", "EduTrack – Client Demo Rehearsal", "EDU", {
       where: ROOM,
       status: "PENDING",
     }),
-    a("docs", 4, "13:30", "15:00", "Focus Time – Technical Documentation", "work", { kind: "FOCUS" }),
+    a("docs", 4, "13:30", "15:00", "Focus Time – Technical Documentation", "work", {
+      kind: "FOCUS",
+      work: ["DOCUMENTATION", "EDU"],
+    }),
     a("invoice", 4, "16:00", "16:15", "Hand in the travel claim", "unmarked", { kind: "REMINDER" }),
     a("gym", 4, "17:30", "18:30", "Gym", "unmarked"),
     ...[0, 1, 2, 3, 4].map((day) => a(`lunch-${day}`, day, "12:30", "13:30", "Lunch", "private")),
@@ -228,6 +243,8 @@ async function addActivities({ developer, tester, edu, fit }: Base) {
         category,
         kind: a.kind ?? "MEETING",
         countsAsWork: a.scope === "work" ? true : a.scope === "private" ? false : null,
+        workCategory: a.work?.[0] ?? null,
+        workProjectId: a.work?.[1] ? edu.id : null,
         title: a.title,
         location: a.where ?? null,
         allDay: a.allDay ?? false,

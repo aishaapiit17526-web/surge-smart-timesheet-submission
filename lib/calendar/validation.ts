@@ -7,7 +7,9 @@ import {
   DEFAULT_KIND,
   isCommitmentKind,
   isTimeSpent,
+  isWorkCategory,
   type CommitmentKind,
+  type WorkCategory,
 } from "./kinds";
 import { CATEGORIES, type Category } from "./permissions";
 import { isValidDuration, minutesToDuration } from "./reminders";
@@ -44,6 +46,9 @@ export interface CommitmentInput {
    * false = private; null = not said (treated as private).
    */
   countsAsWork: boolean | null;
+  /** Personal work only: what it was (null = go by the kind) and for which project */
+  workCategory: WorkCategory | null;
+  workProjectId: string | null;
   projectId: string | null;
   departmentId: string | null;
   title: string;
@@ -202,6 +207,17 @@ export function validateCommitment(body: unknown): Result<CommitmentInput> {
     else if (category === "PERSONAL" && isTimeSpent(kind))
       countsAsWork = b.countsAsWork;
   }
+  // Private commitments never keep a category or a project
+  let workCategory: WorkCategory | null = null;
+  let workProjectId: string | null = null;
+  if (countsAsWork === true) {
+    if (isWorkCategory(b.workCategory)) workCategory = b.workCategory;
+    else if (b.workCategory != null)
+      errors.workCategory = "Choose an activity category.";
+    if (isId(b.workProjectId)) workProjectId = b.workProjectId;
+    else if (b.workProjectId != null && b.workProjectId !== "")
+      errors.workProjectId = "Choose a project from the list.";
+  }
 
   const title = str(b.title);
   if (!title) errors.title = "Enter a title.";
@@ -278,6 +294,8 @@ export function validateCommitment(body: unknown): Result<CommitmentInput> {
       category,
       kind,
       countsAsWork,
+      workCategory,
+      workProjectId,
       projectId,
       departmentId,
       title,

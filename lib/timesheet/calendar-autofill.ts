@@ -6,10 +6,13 @@
  *
  * The rules:
  * - Meetings, learning and focus time count once they have ended. A project's
- *   go to its "Project meetings" row (its project manager reviews it);
- *   otherwise meetings go to Meeting, learning to Training, focus to Other.
- * - Personal commitments count only when the person marked them as work, and
- *   never go to a project. Titles are never looked at.
+ *   meetings go to its "Project meetings" row and its focus time to its
+ *   "Development" row (its project manager reviews both); otherwise meetings
+ *   go to Meeting, learning to Training, focus to Other.
+ * - Personal commitments count only when the person marked them as work. Their
+ *   activity category picks the row: on the project the person chose for it,
+ *   if they can log time to it, or else under Internal. Titles are never
+ *   looked at.
  * - Not counted: declined, cancelled, not attended, taken off, leave,
  *   deadlines and reminders. An invitation counts even when it wasn't
  *   answered; an all-day commitment waits until the person says it counts.
@@ -23,7 +26,14 @@
  */
 
 import { addDaysToKey, colomboDateKey, colomboDayBounds } from "@/lib/calendar/time";
-import { isTimeSpent, type CommitmentKind } from "@/lib/calendar/kinds";
+import {
+  KIND_LABEL,
+  WORK_CATEGORY_LABEL,
+  isTimeSpent,
+  workOfKind,
+  type CommitmentKind,
+  type WorkCategory,
+} from "@/lib/calendar/kinds";
 import {
   HOUR_STEP,
   MAX_DAY_HOURS,
@@ -31,6 +41,7 @@ import {
   categoryLabel,
   formatDuration,
   roundHours,
+  type InternalCategory,
   type RowRef,
 } from "./grid";
 import { shortDate } from "./week";
@@ -61,6 +72,12 @@ export interface WeekCommitment {
   cancelled: boolean;
   /** Personal ones: true = work, false = private, null = never asked */
   countsAsWork: boolean | null;
+  /** Personal work: what it was, or null to go by the kind */
+  workCategory: WorkCategory | null;
+  /** Personal work: the project the person chose for it, or null */
+  workProjectId: string | null;
+  /** The person may edit it, so its details can be changed from here */
+  canEdit: boolean;
 }
 
 /** What the person decided earlier about a commitment on this week */
@@ -74,14 +91,41 @@ export interface SavedDecision {
 
 /** Where the hours go */
 export type CalendarTarget =
-  | { kind: "category"; category: "MEETING" | "TRAINING" | "OTHER" }
+  | { kind: "category"; category: InternalCategory }
   | {
-      kind: "projectMeetings";
+      kind: "project";
       projectId: string;
       projectName: string;
-      /** The project's "Project meetings" task, or null until it's made */
+      work: WorkCategory;
+      /** The project's task for this work, or null until it's made */
       taskId: string | null;
     };
+
+/** The project tasks calendar time goes to; made the first time one is needed */
+export const PROJECT_WORK_TITLE: Record<WorkCategory, string> = {
+  FOCUS: "Development",
+  MEETING: "Project meetings",
+  LEARNING: "Learning & development",
+  RESEARCH: "Research",
+  DOCUMENTATION: "Documentation",
+  TESTING: "Testing",
+  OTHER: "Other project work",
+};
+
+/** The Internal row for work that isn't for a project */
+const INTERNAL_ROW: Record<WorkCategory, InternalCategory> = {
+  FOCUS: "OTHER",
+  MEETING: "MEETING",
+  LEARNING: "TRAINING",
+  RESEARCH: "RESEARCH",
+  DOCUMENTATION: "DOCUMENTATION",
+  TESTING: "OTHER",
+  OTHER: "OTHER",
+};
+
+/** Key of a project's task for one kind of work, in `calendarTasks` */
+export const workTaskKey = (projectId: string, work: WorkCategory | null) =>
+  `${projectId}:${work ?? "MEETING"}`;
 
 export type CalendarItemState =
   /** On the timesheet (or its time overlaps one that is) */
@@ -122,6 +166,10 @@ export interface CalendarItem {
   /** "10:00–10:45" or "All day" */
   timeLabel: string;
   scopeName: string | null;
+  /** What it is, e.g. "Meeting" or, for personal work, its category */
+  activity: string;
+  /** The person may change its details (title, time, category) */
+  canEdit: boolean;
   /** An invitation they haven't answered: it counts, unless they weren't there */
   unanswered: boolean;
   startsAt: string;
@@ -137,7 +185,7 @@ export interface CalendarItem {
   /** Waiting for the person to choose between rows */
   contestedMinutes: number;
   target: CalendarTarget | null;
-  /** e.g. "Meeting", "Training" or "Project meetings · EduTrack" */
+  /** e.g. "Meeting", "Training" or "Development · EduTrack" */
   targetLabel: string;
   /** The grid cell it belongs to: "<row id>|<date>", or null */
   cellKey: string | null;
@@ -204,13 +252,13 @@ export function formatMinutes(minutes: number): string {
 export function targetLabel(target: CalendarTarget): string {
   return target.kind === "category"
     ? categoryLabel(target.category)
-    : `Project meetings · ${target.projectName}`;
+    : `${PROJECT_WORK_TITLE[target.work]} · ${target.projectName}`;
 }
 
 export function targetKey(target: CalendarTarget): string {
   return target.kind === "category"
     ? `cat:${target.category}`
-    : `project:${target.projectId}`;
+    : `project:${workTaskKey(target.projectId, target.work)}`;
 }
 
 /** The id of the grid row for a target, or null while the row doesn't exist */
@@ -225,24 +273,26 @@ function targetFor(
   calendarTasks: Map<string, string>,
 ): CalendarTarget | null {
   if (!isTimeSpent(c.kind)) return null;
-  // Only a project commitment can go to a project, and only to one the
-  // person can log time to
-  const projectName =
-    c.category === "PROJECT" && c.projectId && c.kind !== "LEARNING"
-      ? projects.get(c.projectId)
-      : undefined;
-  if (projectName !== undefined && c.projectId) {
+  const personal = c.category === "PERSONAL";
+  const work = (personal && c.workCategory) || workOfKind(c.kind);
+  // A project's learning isn't charged to it, unless the person says so
+  const projectId = personal
+    ? c.workProjectId
+    : c.category === "PROJECT" && work !== "LEARNING"
+      ? c.projectId
+      : null;
+  // Only to a project the person can log time to
+  const projectName = projectId ? projects.get(projectId) : undefined;
+  if (projectId && projectName !== undefined) {
     return {
-      kind: "projectMeetings",
-      projectId: c.projectId,
+      kind: "project",
+      projectId,
       projectName,
-      taskId: calendarTasks.get(c.projectId) ?? null,
+      work,
+      taskId: calendarTasks.get(workTaskKey(projectId, work)) ?? null,
     };
   }
-  return {
-    kind: "category",
-    category: c.kind === "LEARNING" ? "TRAINING" : c.kind === "FOCUS" ? "OTHER" : "MEETING",
-  };
+  return { kind: "category", category: INTERNAL_ROW[work] };
 }
 
 /** Which state a commitment is in, before overlaps are looked at */
@@ -315,7 +365,7 @@ export function planCalendarWeek({
   decisions: SavedDecision[];
   /** Projects the person can log time to: id -> name */
   projects: Map<string, string>;
-  /** Each project's "Project meetings" task: project id -> task id */
+  /** The projects' tasks for calendar time: workTaskKey() -> task id */
   calendarTasks: Map<string, string>;
   /** Time on the timesheet that has a start and end time */
   logged?: { date: string; startMinutes: number; endMinutes: number }[];
@@ -360,6 +410,11 @@ export function planCalendarWeek({
           ? "All day"
           : `${minutesLabel(part.startMinutes)}–${minutesLabel(part.endMinutes)}`,
         scopeName: c.scopeName,
+        activity:
+          c.category === "PERSONAL" && c.countsAsWork && c.workCategory
+            ? WORK_CATEGORY_LABEL[c.workCategory]
+            : KIND_LABEL[c.kind],
+        canEdit: c.canEdit,
         unanswered: c.myStatus === "PENDING" && !c.isOrganiser,
         startsAt: c.start.toISOString(),
         endsAt: c.end.toISOString(),
@@ -519,7 +574,7 @@ function reasonFor(item: CalendarItem): string {
 /** A saved grid cell, as far as auto-fill is concerned */
 export interface SavedCell {
   entryId: string;
-  /** The target it is for: "cat:MEETING", "project:<id>", or "task:<id>" */
+  /** The target it is for: "cat:MEETING", "project:<id>:<work>", or "task:<id>" */
   target: string;
   date: string;
   hours: number;

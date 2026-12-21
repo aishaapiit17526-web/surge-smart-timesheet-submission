@@ -126,6 +126,8 @@ const WEEKS: Week[] = [
 const CATEGORY_TITLES: Record<InternalCategory, string> = {
   MEETING: "Meeting",
   TRAINING: "Training",
+  RESEARCH: "Research",
+  DOCUMENTATION: "Documentation",
   ADMIN: "Admin",
   OTHER: "Other",
 };

@@ -6,8 +6,14 @@ import {
   COMMITMENT_KINDS,
   DEFAULT_KIND,
   KIND_LABEL,
+  WORK_CATEGORIES,
+  WORK_CATEGORY_LABEL,
   isTimeSpent,
+  isWorkCategory,
+  kindOfWork,
+  workOfKind,
   type CommitmentKind,
+  type WorkCategory,
 } from "@/lib/calendar/kinds";
 import {
   DEFAULT_REMINDER_MINUTES,
@@ -43,6 +49,27 @@ export interface FormSeed {
   endTime?: string;
   participantIds?: string[];
 }
+
+/**
+ * What a personal commitment is: work of some category, private, or something
+ * that takes no time. "" = made before this was asked and not marked yet.
+ */
+type Activity = WorkCategory | "PRIVATE" | "DEADLINE" | "REMINDER" | "LEAVE" | "";
+
+function activityOf(d: Detail): Activity {
+  if (!isTimeSpent(d.kind)) return d.kind as "DEADLINE" | "REMINDER" | "LEAVE";
+  if (d.countsAsWork === null) return "";
+  return d.countsAsWork ? (d.workCategory ?? workOfKind(d.kind)) : "PRIVATE";
+}
+
+const ACTIVITY_OPTIONS: { value: Activity; label: string }[] = [
+  ...WORK_CATEGORIES.map((value) => ({ value, label: WORK_CATEGORY_LABEL[value] })),
+  { value: "PRIVATE", label: "Private, not work" },
+  ...(["DEADLINE", "REMINDER", "LEAVE"] as const).map((value) => ({
+    value,
+    label: KIND_LABEL[value],
+  })),
+];
 
 const hhmm = (d: Date) => formatColomboTime(d);
 const ERR = (errors: Record<string, string>, k: string) =>
@@ -92,10 +119,22 @@ export function CommitmentForm({
   const [kind, setKind] = useState<CommitmentKind>(
     editing?.kind ?? DEFAULT_KIND,
   );
-  // Personal only. Private until the person says it is work.
-  const [countsAsWork, setCountsAsWork] = useState(
-    editing?.countsAsWork ?? false,
+  // Personal only: work unless the person says otherwise
+  const [activity, setActivity] = useState<Activity>(
+    editing ? activityOf(editing) : "FOCUS",
   );
+  const [workProjectId, setWorkProjectId] = useState(
+    editing?.workProject?.id ?? "",
+  );
+  const isWork = isWorkCategory(activity);
+  // A project the person has left since stays on the commitment
+  const workProjects = [
+    ...(editing?.workProject &&
+    !scopes.workProjects.some((p) => p.id === editing.workProject!.id)
+      ? [editing.workProject]
+      : []),
+    ...scopes.workProjects,
+  ];
   const [date, setDate] = useState<DateKey>(
     editing?.localDate ?? seed?.date ?? "",
   );
@@ -113,8 +152,8 @@ export function CommitmentForm({
   const [reservesWholeDay, setReserves] = useState(
     editing?.reservesWholeDay ?? false,
   );
-  const [more, setMore] = useState(
-    !!(editing?.description || editing?.location || editing?.meetingUrl),
+  const [online, setOnline] = useState(
+    !!editing?.meetingUrl && !editing.location,
   );
   const [description, setDescription] = useState(editing?.description ?? "");
   const [location, setLocation] = useState(editing?.location ?? "");
@@ -230,6 +269,25 @@ export function CommitmentForm({
     await save(false);
   }
 
+  /** What the "Activity category" of a personal commitment stands for */
+  function personalFields() {
+    if (isWorkCategory(activity))
+      return {
+        kind: kindOfWork(activity),
+        countsAsWork: true,
+        workCategory: activity,
+        workProjectId: workProjectId || null,
+      };
+    // Not marked yet, and left that way
+    if (activity === "") return { kind };
+    if (activity === "PRIVATE")
+      return {
+        kind: isTimeSpent(kind) ? kind : DEFAULT_KIND,
+        countsAsWork: false,
+      };
+    return { kind: activity };
+  }
+
   /** allowConflicts: true only from "Book anyway"; the server checks it all again. */
   async function save(allowConflicts: boolean) {
     if (saving) return; // no second request while one is in flight
@@ -239,8 +297,7 @@ export function CommitmentForm({
     setWarnedFor(null);
     setMessage("");
     const common = {
-      kind,
-      ...(category === "PERSONAL" && isTimeSpent(kind) ? { countsAsWork } : {}),
+      ...(category === "PERSONAL" ? personalFields() : { kind }),
       title,
       date,
       startTime,
@@ -387,6 +444,17 @@ export function CommitmentForm({
           </div>
         )}
 
+        {editing ? (
+          <p className="sc-note" style={{ marginTop: 0, marginBottom: 16 }}>
+            Commitment type:{" "}
+            <b>
+              {CATEGORY_LABEL[editing.category]}
+              {editing.scope ? ` · ${editing.scope.name}` : ""}
+            </b>
+            . It can&apos;t be changed after it&apos;s made.
+          </p>
+        ) : null}
+
         {!editing && allowed.length > 1 && (
           <div
             className="sc-types"
@@ -430,8 +498,17 @@ export function CommitmentForm({
           </label>
         )}
 
+        {category === "PERSONAL" && (
+          <p className="sc-info">
+            Personal commitments are work you plan for yourself. Once finished,
+            they are added to your timesheet automatically. Only you see the
+            title. For anything that isn&apos;t work, choose{" "}
+            <b>Private, not work</b> as the category.
+          </p>
+        )}
+
         <label className="sc-field">
-          <span>Title</span>
+          <span>Commitment title</span>
           <input
             className="sc-input"
             value={title}
@@ -445,52 +522,20 @@ export function CommitmentForm({
           {ERR(errors, "title")}
         </label>
 
-        <label className="sc-field">
-          <span>Commitment kind</span>
-          <Select
-            value={kind}
-            aria-label="Commitment kind"
-            onValueChange={(value) => setKind(value as CommitmentKind)}
-            options={COMMITMENT_KINDS.map((k) => ({
-              value: k,
-              label: KIND_LABEL[k],
-            }))}
-          />
-          {ERR(errors, "kind")}
-        </label>
-
-        {category === "PERSONAL" && isTimeSpent(kind) && (
-          <div className="sc-field">
-            <span id="sc-counts-label">This is</span>
-            <div
-              className="sc-pills"
-              role="radiogroup"
-              aria-labelledby="sc-counts-label"
-              aria-describedby="sc-counts-note"
-            >
-              {[
-                { work: false, label: "Private" },
-                { work: true, label: "Work" },
-              ].map(({ work, label }) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="radio"
-                  aria-checked={countsAsWork === work}
-                  className="sc-pill"
-                  onClick={() => setCountsAsWork(work)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="sc-note" id="sc-counts-note">
-              {countsAsWork
-                ? "Its hours go on your timesheet when it's over. Only you see the title."
-                : "It never goes on your timesheet."}
-            </p>
-            {ERR(errors, "countsAsWork")}
-          </div>
+        {organisational && (
+          <label className="sc-field">
+            <span>Commitment kind</span>
+            <Select
+              value={kind}
+              aria-label="Commitment kind"
+              onValueChange={(value) => setKind(value as CommitmentKind)}
+              options={COMMITMENT_KINDS.map((k) => ({
+                value: k,
+                label: KIND_LABEL[k],
+              }))}
+            />
+            {ERR(errors, "kind")}
+          </label>
         )}
 
         <div className="sc-row3">
@@ -563,6 +608,46 @@ export function CommitmentForm({
           </label>
         )}
 
+        {category === "PERSONAL" && (
+          <div className="sc-row2">
+            <label className="sc-field">
+              <span>Activity category</span>
+              <Select
+                value={activity}
+                aria-label="Activity category"
+                placeholder="Not chosen yet"
+                onValueChange={(value) => setActivity(value as Activity)}
+                options={ACTIVITY_OPTIONS}
+              />
+              {ERR(errors, "workCategory")}
+              {ERR(errors, "kind")}
+              {ERR(errors, "countsAsWork")}
+            </label>
+            {isWork && workProjects.length > 0 && (
+              <label className="sc-field">
+                <span>Associated project (optional)</span>
+                <Select
+                  value={workProjectId || "none"}
+                  aria-label="Associated project"
+                  onValueChange={(value) =>
+                    setWorkProjectId(value === "none" ? "" : value)
+                  }
+                  options={[
+                    { value: "none", label: "No project" },
+                    ...workProjects.map((p) => ({ value: p.id, label: p.name })),
+                  ]}
+                />
+                {ERR(errors, "workProjectId")}
+              </label>
+            )}
+          </div>
+        )}
+        {category === "PERSONAL" && activity !== "" && !isWork && (
+          <p className="sc-note" style={{ marginTop: -8, marginBottom: 16 }}>
+            This never goes on your timesheet.
+          </p>
+        )}
+
         {!editing && organisational && (
           <div className="sc-field">
             <span id="sc-people-label">Add to calendars of</span>
@@ -618,53 +703,67 @@ export function CommitmentForm({
         )}
         {ERR(errors, "reminders")}
 
-        {!more ? (
-          <button
-            type="button"
-            className="sc-link"
-            onClick={() => setMore(true)}
-          >
-            Add location, meeting link or notes
-          </button>
-        ) : (
-          <>
-            <label className="sc-field">
-              <span>Location (optional)</span>
-              <input
-                className="sc-input"
-                value={location}
-                maxLength={300}
-                onChange={(e) => setLocation(e.target.value)}
-              />
-              {ERR(errors, "location")}
-            </label>
-            <label className="sc-field">
-              <span>Meeting link (optional)</span>
-              <input
-                className="sc-input"
-                type="url"
-                inputMode="url"
-                placeholder="https://"
-                value={meetingUrl}
-                maxLength={1000}
-                onChange={(e) => setMeetingUrl(e.target.value)}
-                aria-invalid={!!errors.meetingUrl}
-              />
-              {ERR(errors, "meetingUrl")}
-            </label>
-            <label className="sc-field">
-              <span>Notes (optional)</span>
-              <textarea
-                className="sc-input"
-                rows={3}
-                value={description}
-                maxLength={4000}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-              {ERR(errors, "description")}
-            </label>
-          </>
-        )}
+        <div className="sc-field">
+          <span id="sc-where-label">Where</span>
+          <div className="sc-pills" role="radiogroup" aria-labelledby="sc-where-label">
+            {[
+              { value: false, label: "In person" },
+              { value: true, label: "Online" },
+            ].map(({ value, label }) => (
+              <button
+                key={label}
+                type="button"
+                role="radio"
+                aria-checked={online === value}
+                className="sc-pill"
+                onClick={() => setOnline(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Both are saved, so a problem with the hidden one still shows */}
+        {!online || errors.location ? (
+          <label className="sc-field">
+            <span>Location (optional)</span>
+            <input
+              className="sc-input"
+              placeholder="Room or place"
+              value={location}
+              maxLength={300}
+              onChange={(e) => setLocation(e.target.value)}
+            />
+            {ERR(errors, "location")}
+          </label>
+        ) : null}
+        {online || errors.meetingUrl ? (
+          <label className="sc-field">
+            <span>Meeting link (optional)</span>
+            <input
+              className="sc-input"
+              type="url"
+              inputMode="url"
+              placeholder="https://"
+              value={meetingUrl}
+              maxLength={1000}
+              onChange={(e) => setMeetingUrl(e.target.value)}
+              aria-invalid={!!errors.meetingUrl}
+            />
+            {ERR(errors, "meetingUrl")}
+          </label>
+        ) : null}
+        <label className="sc-field">
+          <span>Description (optional)</span>
+          <textarea
+            className="sc-input"
+            rows={3}
+            value={description}
+            maxLength={4000}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          {ERR(errors, "description")}
+        </label>
 
         {editing && editing.category !== "PERSONAL" && (
           <p className="sc-note" style={{ marginTop: 12 }}>
@@ -682,7 +781,7 @@ export function CommitmentForm({
             className="sc-btn sc-btn-primary"
             disabled={saving}
           >
-            {saving ? "Saving…" : "Save"}
+            {saving ? "Saving…" : editing ? "Save changes" : "Save"}
           </button>
         </div>
       </form>

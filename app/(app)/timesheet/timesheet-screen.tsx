@@ -15,7 +15,7 @@ import { CalendarIcon, PencilIcon, TickIcon } from "@/components/layout/icons";
 import { closeToast, setToastButton, showToast } from "@/components/ui/toast";
 import { TimesheetAlerts } from "@/components/layout/timesheet-alerts";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
-import { openQuestions, type CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
+import { openQuestions, type CalendarItem, type CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
 import { previewCopy } from "@/lib/timesheet/copy-week";
 import {
   STANDARD_WEEK_HOURS,
@@ -44,6 +44,7 @@ import {
 import { CalendarPane } from "./calendar-pane";
 import { CalendarSummary } from "./calendar-summary";
 import { CopyBar, CopyLastWeekButton, useCopyLastWeek } from "./copy-last-week";
+import { EditCommitment } from "./edit-commitment";
 import { HoursGrid } from "./hours-grid";
 import { SubmitQuestion } from "./submit-question";
 import { WeekPicker } from "./week-picker";
@@ -108,6 +109,8 @@ export function TimesheetScreen({
   // The calendar beside the grid, and the activity looked at in it
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [focusedItem, setFocusedItem] = useState<string | null>(null);
+  // The commitment whose "Edit commitment" form is open
+  const [editing, setEditing] = useState<CalendarItem | null>(null);
   const calendarId = useId();
   const calendarButton = useRef<HTMLButtonElement>(null);
 
@@ -202,6 +205,19 @@ export function TimesheetScreen({
         await openWeekOnServer(weekStart);
       });
     }
+  }
+
+  function editSaved() {
+    const { weekStart } = week;
+    const title = editing?.title ?? "The commitment";
+    setEditing(null);
+    // Its hours follow the new details
+    startTransition(async () => {
+      await openWeekOnServer(weekStart);
+      startTransition(() =>
+        setToast({ kind: "meetings", text: `${title} is updated.`, weekStart }),
+      );
+    });
   }
 
   function closeCalendar() {
@@ -604,6 +620,11 @@ export function TimesheetScreen({
             compact={calendarOpen}
             addingTask={addingTask}
             onAddTask={addTask}
+            onEditCommitment={calendarLocked === null ? setEditing : null}
+            onOpenCalendar={(item) => {
+              setCalendarOpen(true);
+              setFocusedItem(item?.key ?? null);
+            }}
           />
 
           {week.returnNotes.map((note, index) => (
@@ -635,6 +656,19 @@ export function TimesheetScreen({
           />
         )}
       </div>
+
+      {editing && (
+        <EditCommitment
+          key={editing.id}
+          commitmentId={editing.id}
+          onClose={() => setEditing(null)}
+          onSaved={editSaved}
+          onFailed={(text) => {
+            setEditing(null);
+            setMessage(text);
+          }}
+        />
+      )}
 
       <SubmitQuestion
         open={asking}
@@ -676,7 +710,7 @@ function calendarLockedReason(week: GridWeek): string | null {
   }
 }
 
-/** A line next to "Hours by task" only when Jira has a problem, or null */
+/** A line next to "Hours by activity" only when Jira has a problem, or null */
 function jiraNote(jira: JiraTaskSyncResult): string | null {
   switch (jira.status) {
     case "not-connected":

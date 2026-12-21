@@ -4,7 +4,12 @@ import {
   canScheduleReminders,
   type ReminderTarget,
 } from "@/lib/calendar/reminders";
-import { KIND_LABEL, isTimeSpent } from "@/lib/calendar/kinds";
+import {
+  KIND_LABEL,
+  WORK_CATEGORY_LABEL,
+  isTimeSpent,
+  workOfKind,
+} from "@/lib/calendar/kinds";
 import { formatColomboTime, formatLongDate } from "@/lib/calendar/time";
 import {
   ApiError,
@@ -269,8 +274,18 @@ export function CommitmentDetails({
         {tab === "details" ? (
           <>
             <dl className="sc-dl">
-              <dt>Kind</dt>
-              <dd>{KIND_LABEL[d.kind] ?? KIND_LABEL.MEETING}</dd>
+              <dt>{personal && d.countsAsWork ? "Activity" : "Kind"}</dt>
+              <dd>
+                {personal && d.countsAsWork
+                  ? WORK_CATEGORY_LABEL[d.workCategory ?? workOfKind(d.kind)]
+                  : (KIND_LABEL[d.kind] ?? KIND_LABEL.MEETING)}
+              </dd>
+              {d.workProject && (
+                <>
+                  <dt>Project</dt>
+                  <dd>{d.workProject.name}</dd>
+                </>
+              )}
               {personal && isTimeSpent(d.kind) && (
                 <>
                   <dt>Timesheet</dt>

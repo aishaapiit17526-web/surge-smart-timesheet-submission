@@ -1,6 +1,6 @@
 "use client";
 // Thin client for /api/calendar. The server re-checks everything; nothing here is trusted.
-import type { CommitmentKind } from "@/lib/calendar/kinds";
+import type { CommitmentKind, WorkCategory } from "@/lib/calendar/kinds";
 import type { Category } from "@/lib/calendar/permissions";
 
 export type { Category, CommitmentKind };
@@ -45,6 +45,8 @@ export interface Scopes {
     DEPARTMENT: { id: string; name: string }[];
     COMPANY: boolean;
   };
+  /** Projects the person's own work can be for */
+  workProjects: { id: string; name: string }[];
   isItAdmin: boolean;
 }
 
@@ -62,6 +64,9 @@ export interface Detail {
   kind: CommitmentKind;
   /** Personal ones: true = work, false = private, null = never asked */
   countsAsWork: boolean | null;
+  /** Personal work: what it was (null = go by the kind) and for which project */
+  workCategory: WorkCategory | null;
+  workProject: { id: string; name: string } | null;
   status: "ACTIVE" | "CANCELLED";
   title: string;
   description: string | null;

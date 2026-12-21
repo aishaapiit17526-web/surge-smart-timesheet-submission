@@ -33,12 +33,19 @@ export const MAX_NOTE_LENGTH = 500;
 export const MAX_NOTES_PER_CELL = 12;
 
 /** Same values as InternalCategory in prisma/schema.prisma */
-export type InternalCategory = "MEETING" | "TRAINING" | "ADMIN" | "OTHER";
+export type InternalCategory =
+  | "MEETING"
+  | "TRAINING"
+  | "RESEARCH"
+  | "DOCUMENTATION"
+  | "ADMIN"
+  | "OTHER";
 
 /**
  * Every category, with its row name and the short line under it. Admin is
  * no longer offered (Other covers it), but weeks that already have Admin
- * hours still show them.
+ * hours still show them. Research and Documentation show when the calendar
+ * filled them in.
  */
 export const ALL_CATEGORIES: {
   value: InternalCategory;
@@ -47,16 +54,18 @@ export const ALL_CATEGORIES: {
 }[] = [
   { value: "MEETING", label: "Meeting", hint: "Stand-ups, planning and reviews" },
   { value: "TRAINING", label: "Training", hint: "Courses and learning" },
+  { value: "RESEARCH", label: "Research", hint: "Finding things out" },
+  { value: "DOCUMENTATION", label: "Documentation", hint: "Writing things down" },
   { value: "ADMIN", label: "Admin", hint: "Email, HR and company tasks" },
   { value: "OTHER", label: "Other", hint: "Add a note describing the work" },
 ];
 
 /** The rows offered for new time, in the order they are shown */
 export const INTERNAL_CATEGORIES = ALL_CATEGORIES.filter(
-  (category) => category.value !== "ADMIN",
+  (category) => !["ADMIN", "RESEARCH", "DOCUMENTATION"].includes(category.value),
 );
 
-/** Any category, Admin included, so old Admin hours can still be changed */
+/** Any category, also the ones only shown when they have hours */
 export function isInternalCategory(value: unknown): value is InternalCategory {
   return ALL_CATEGORIES.some((category) => category.value === value);
 }

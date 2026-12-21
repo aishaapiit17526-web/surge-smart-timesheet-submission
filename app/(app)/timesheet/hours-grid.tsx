@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CalendarIcon, LockIcon, PencilIcon } from "@/components/layout/icons";
 import {
   MAX_DAY_HOURS,
@@ -15,9 +15,10 @@ import {
   type GridWeek,
   type TaskOption,
 } from "@/lib/timesheet/grid";
-import type { CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
+import type { CalendarItem, CalendarWeekView } from "@/lib/timesheet/calendar-autofill";
 import { dateParts, weekDates, weekRangeLabel } from "@/lib/timesheet/week";
 import { CellEditor } from "./cell-editor";
+import { CellSources } from "./cell-sources";
 import { WeekChipLabel } from "./week-picker";
 
 const COLUMNS =
@@ -28,7 +29,7 @@ const COMPACT_COLUMNS =
   "grid grid-cols-[minmax(96px,0.8fr)_minmax(150px,1.4fr)_repeat(5,minmax(78px,1fr))_64px] wide:grid-cols-[minmax(130px,1.3fr)_repeat(5,minmax(58px,1fr))_48px] gap-2";
 
 /**
- * Hours by task: one row per task (and per internal category), one column
+ * Hours by activity: one row per task (and per internal category), one column
  * per weekday. Clicking a cell opens its form right next to it; nothing else
  * on the page changes.
  */
@@ -48,6 +49,8 @@ export function HoursGrid({
   compact,
   addingTask,
   onAddTask,
+  onEditCommitment,
+  onOpenCalendar,
 }: {
   week: GridWeek;
   /** The week's groups, with the preview of a copy filled in */
@@ -75,13 +78,37 @@ export function HoursGrid({
   /** An added task is being saved */
   addingTask: boolean;
   onAddTask: (task: TaskOption) => void;
+  /** Opens "Edit commitment"; null when the week can't be changed */
+  onEditCommitment: ((item: CalendarItem) => void) | null;
+  /** Shows the calendar beside the grid, with this activity in it */
+  onOpenCalendar: (item: CalendarItem | null) => void;
 }) {
   const columns = compact ? COMPACT_COLUMNS : COLUMNS;
   // "<row id>|<day>" of the cell whose form is open
   const [openCell, setOpenCell] = useState<string | null>(null);
+  // The cell whose commitments are shown: pointed at, or kept open by a click
+  const [source, setSource] = useState<{ id: string; pinned: boolean } | null>(null);
+  const sourceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sourcesId = useId();
+  useEffect(() => () => clearTimeout(sourceTimer.current), []);
   const days = weekDates(week.weekStart);
   const shownTotals = gridDayTotals(groups);
   const weekTotal = shownTotals.reduce((sum, hours) => sum + hours, 0);
+
+  function pointAt(id: string | null) {
+    clearTimeout(sourceTimer.current);
+    if (source?.pinned || openCell) return;
+    // Slow enough to pass over a cell, and to move from the icon to the card
+    sourceTimer.current = setTimeout(
+      () => setSource(id ? { id, pinned: false } : null),
+      id ? 150 : 250,
+    );
+  }
+
+  function closeSource() {
+    clearTimeout(sourceTimer.current);
+    setSource(null);
+  }
 
   /** Can this cell's hours be changed now? */
   function canEdit(row: GridRow, cell: GridCell, day: number): boolean {
@@ -117,7 +144,8 @@ export function HoursGrid({
     >
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <h2 id="hours-by-task" className="text-ink m-0 text-[15px] font-semibold">
-          {weekRangeLabel(week.weekStart)}
+          Hours by activity
+          <span className="sr-only">, {weekRangeLabel(week.weekStart)}</span>
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           {jiraNote && week.mode === "edit" && (
@@ -150,12 +178,16 @@ export function HoursGrid({
                   key={date}
                   aria-current={date === today ? "date" : undefined}
                   title={off ? off.names.join(" · ") : undefined}
-                  className={`pt-1.5 pb-3.5 text-center ${date === today ? "bg-timesheet-grey rounded-t-[14px]" : ""}`}
+                  className="pt-1.5 pb-3 text-center"
                 >
                   <span className="text-sub block text-[11px] font-semibold tracking-[0.08em] uppercase">
                     {weekday}
                   </span>
-                  <span className="text-ink block text-[26px] leading-[1.1] font-bold">
+                  <span
+                    className={`mx-auto my-0.5 grid h-9 min-w-9 w-fit place-items-center rounded-full px-2 text-[22px] leading-none font-bold ${
+                      date === today ? "bg-ink text-background" : "text-ink"
+                    }`}
+                  >
                     {day}
                   </span>
                   <span className="text-sub block text-[11px]">
@@ -187,7 +219,7 @@ export function HoursGrid({
             >
               {compact && (
                 <div className="max-wide:hidden pb-0.5">
-                  <GroupName group={group} />
+                  <GroupName group={group} index={index} />
                 </div>
               )}
               {group.rows.map((row, rowIndex) => {
@@ -195,7 +227,7 @@ export function HoursGrid({
                 return (
                   <div key={row.id} className={`${columns} items-center py-1`}>
                     <div className={`min-w-0 ${compact ? "wide:hidden" : ""}`}>
-                      {rowIndex === 0 && <GroupName group={group} />}
+                      {rowIndex === 0 && <GroupName group={group} index={index} />}
                     </div>
                     <div className="min-w-0">
                       <p className="text-ink m-0 text-[13px] font-medium">
@@ -218,8 +250,21 @@ export function HoursGrid({
                       const { weekday, day: dayNumber, month } = dateParts(cell.date);
                       const key = `${row.id}|${cell.date}`;
                       const label = `${weekday} ${dayNumber} ${month}`;
+                      const hasSources = isFromCalendar(cell) && !willBeCopied;
+                      const showsSources = hasSources && source?.id === id && !isOpen;
+                      const cellItems = calendar?.items.filter((item) => item.cellKey === key) ?? [];
                       return (
-                        <div key={cell.date} className="relative">
+                        <div
+                          key={cell.date}
+                          className="relative"
+                          onPointerEnter={() => {
+                            // Back on the card before it closed
+                            if (showsSources) clearTimeout(sourceTimer.current);
+                          }}
+                          onPointerLeave={() => {
+                            if (hasSources) pointAt(null);
+                          }}
+                        >
                           <CellButton
                             cell={cell}
                             open={isOpen}
@@ -229,15 +274,71 @@ export function HoursGrid({
                             editable={editable}
                             viewable={viewable}
                             ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${calendarNote(cell)}${cell.calendar?.edited ? ", changed by you" : ""}${toCheck.has(key) ? ", the calendar changed" : ""}${cell.returned ? ", sent back" : ""}${willBeCopied ? ", will be copied" : ""}`}
-                            onClick={() => setOpenCell(isOpen ? null : id)}
+                            onClick={() => {
+                              closeSource();
+                              setOpenCell(isOpen ? null : id);
+                            }}
                           />
+                          {hasSources && (
+                            <button
+                              type="button"
+                              data-cell-source
+                              aria-label={`${label}, ${row.title}: where these hours come from`}
+                              aria-haspopup="dialog"
+                              aria-expanded={showsSources}
+                              aria-controls={showsSources ? sourcesId : undefined}
+                              onPointerEnter={(event) => {
+                                if (event.pointerType === "mouse") pointAt(id);
+                              }}
+                              onClick={() => {
+                                clearTimeout(sourceTimer.current);
+                                setOpenCell(null);
+                                setSource(showsSources && source.pinned ? null : { id, pinned: true });
+                              }}
+                              className="focus-ring text-brand hover:bg-brand/12 absolute top-0.5 right-0.5 grid size-6 place-items-center rounded-lg"
+                            >
+                              <CalendarIcon size={13} />
+                            </button>
+                          )}
+                          {showsSources && (
+                            <CellSources
+                              id={sourcesId}
+                              cell={cell}
+                              items={cellItems.filter(
+                                (item) =>
+                                  item.state === "counted" &&
+                                  item.countedMinutes + item.overlapMinutes > 0,
+                              )}
+                              rowTitle={row.key ? `${row.key} · ${row.title}` : row.title}
+                              groupName={group.id === "internal" ? "Internal" : group.name}
+                              alignRight={day >= 3}
+                              pinned={source.pinned}
+                              onEdit={
+                                onEditCommitment &&
+                                ((item) => {
+                                  closeSource();
+                                  onEditCommitment(item);
+                                })
+                              }
+                              onOpenCalendar={() => {
+                                closeSource();
+                                onOpenCalendar(cellItems[0] ?? null);
+                              }}
+                              onClose={(focusIcon) => {
+                                closeSource();
+                                if (focusIcon) {
+                                  document
+                                    .querySelector<HTMLElement>(`[aria-controls="${sourcesId}"]`)
+                                    ?.focus();
+                                }
+                              }}
+                            />
+                          )}
                           {isOpen && (
                             <CellEditor
                               weekStart={week.weekStart}
                               cell={cell}
-                              activities={
-                                calendar?.items.filter((item) => item.cellKey === key) ?? []
-                              }
+                              activities={cellItems}
                               review={
                                 calendar?.reviews.find((item) => item.cellKey === key) ?? null
                               }
@@ -274,7 +375,7 @@ export function HoursGrid({
             className={`${columns} border-row-line mt-2 items-start border-t pt-3`}
           >
             <span className={`text-ink font-semibold ${compact ? "wide:col-span-1" : ""} col-span-2`}>
-              Day total
+              Daily total
             </span>
             {shownTotals.map((hours, day) => (
               <span key={days[day]} className="text-center">
@@ -305,14 +406,17 @@ export function HoursGrid({
   );
 }
 
+/** One colour per project, in the order they are shown */
+const DOTS = ["bg-[#2f6fde]", "bg-[#e08a1e]", "bg-[#2b9a66]", "bg-[#8a5cd1]", "bg-[#0f97a8]"];
+
 /** The project a group of rows is for */
-function GroupName({ group }: { group: GridGroup }) {
+function GroupName({ group, index }: { group: GridGroup; index: number }) {
   const internal = group.id === "internal";
   return (
     <p className="text-ink m-0 flex items-baseline gap-2 text-[12.5px] font-semibold">
       <span
         aria-hidden="true"
-        className={`size-1.5 flex-none rounded-full ${internal ? "bg-sub" : "bg-brand"}`}
+        className={`size-2 flex-none rounded-full ${internal ? "bg-sub" : DOTS[index % DOTS.length]}`}
       />
       <span className="min-w-0 wrap-break-word">
         {internal ? "Internal" : group.name}
@@ -332,7 +436,7 @@ function GridLegend({ groups, toCheck }: { groups: GridGroup[]; toCheck: boolean
       tone: "text-brand",
     },
     cells.some((cell) => cell.calendar?.edited) && {
-      text: "Changed by you",
+      text: "Adjusted by you",
       icon: <PencilIcon size={13} />,
       tone: "text-sub",
     },
@@ -418,7 +522,7 @@ function CellButton({
   const hoursText = (
     <>
       {formatCellHours(cell.hours)}
-      {fromCalendar && (
+      {fromCalendar && willBeCopied && (
         <span aria-hidden="true" className="text-brand absolute top-1.5 right-1.5 flex">
           <CalendarIcon size={13} />
         </span>
@@ -499,7 +603,7 @@ function CellButton({
   );
 }
 
-/** "+ Add a task": a task from one of your projects that isn't a row yet */
+/** "+ Add activity": a task from one of your projects that isn't a row yet */
 function AddTaskRow({
   tasks,
   adding,
@@ -540,7 +644,7 @@ function AddTaskRow({
         }}
         className="focus-ring border-ink/20 text-body min-h-11 rounded-xl border border-dashed px-3.5 text-[12.5px] aria-disabled:opacity-60"
       >
-        + Add a task
+        + Add activity
       </button>
       {open && (
         <ul className="popover-surface motion-safe:animate-popover-in absolute top-full left-0 z-50 m-0 mt-1.5 max-h-[300px] w-[340px] max-w-[calc(100vw-2rem)] list-none overflow-y-auto rounded-[18px] p-2">

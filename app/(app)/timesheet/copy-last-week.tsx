@@ -98,7 +98,7 @@ export function CopyLastWeekButton({
 }
 
 /**
- * The bar between the "Hours by task" heading and the table. It stays on the
+ * The bar between the "Hours by activity" heading and the table. It stays on the
  * page while it is closed, with no height, so it can open and close smoothly.
  */
 export function CopyBar({

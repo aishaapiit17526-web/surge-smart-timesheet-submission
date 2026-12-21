@@ -46,6 +46,9 @@ function activity(
     isOrganiser: false,
     cancelled: false,
     countsAsWork: null,
+    workCategory: null,
+    workProjectId: null,
+    canEdit: false,
     ...extra,
   };
 }
@@ -65,7 +68,7 @@ function plan(commitments: WeekCommitment[], decisions: SavedDecision[] = [], no
       ["p1", "Example Project"],
       ["p2", "Second Project"],
     ]),
-    calendarTasks: new Map([["p1", "task-p1"]]),
+    calendarTasks: new Map([["p1:MEETING", "task-p1"]]),
     now,
   });
 }
@@ -102,8 +105,8 @@ describe("which activities count, and where", () => {
       activity(TUE, "13:30", "15:00", { ...project("p2"), kind: "FOCUS" }),
     ]);
     expect(cellsOf(result)).toEqual({
-      [`project:p1|${TUE}`]: 1,
-      [`project:p2|${TUE}`]: 1.5,
+      [`project:p1:MEETING|${TUE}`]: 1,
+      [`project:p2:FOCUS|${TUE}`]: 1.5,
     });
     // p2 has no Project meetings task yet, so no cell to point at
     expect(result.items.map((item) => item.cellKey)).toEqual([`task:task-p1|${TUE}`, null]);
@@ -144,9 +147,34 @@ describe("which activities count, and where", () => {
     expect(total(plan([lunch]))).toBe(1);
   });
 
-  it("never puts personal work on a project", () => {
-    const c = activity(MON, "09:00", "10:00", { ...personal(true), projectId: "p1" });
-    expect(plan([c]).cells.map((cell) => cell.key)).toEqual([`cat:MEETING|${MON}`]);
+  it("puts personal work on the row of its category, for the project chosen", () => {
+    const work = (extra: Partial<WeekCommitment>) => ({ ...personal(true), ...extra });
+    const result = plan([
+      activity(MON, "09:00", "11:00", work({ kind: "FOCUS", workCategory: "FOCUS", workProjectId: "p1" })),
+      activity(MON, "11:00", "12:00", work({ kind: "FOCUS", workCategory: "DOCUMENTATION", workProjectId: "p1" })),
+      activity(MON, "13:00", "14:00", work({ kind: "FOCUS", workCategory: "RESEARCH" })),
+      activity(MON, "14:00", "14:30", work({ kind: "FOCUS", workCategory: "TESTING" })),
+      // A project the person can't log time to: under Internal
+      activity(MON, "15:00", "16:00", work({ kind: "FOCUS", workCategory: "DOCUMENTATION", workProjectId: "p9" })),
+      // Only the project the person chose counts, not another field
+      activity(MON, "16:00", "17:00", work({ projectId: "p1" })),
+    ]);
+    expect(cellsOf(result)).toEqual({
+      [`project:p1:FOCUS|${MON}`]: 2,
+      [`project:p1:DOCUMENTATION|${MON}`]: 1,
+      [`cat:RESEARCH|${MON}`]: 1,
+      [`cat:OTHER|${MON}`]: 0.5,
+      [`cat:DOCUMENTATION|${MON}`]: 1,
+      [`cat:MEETING|${MON}`]: 1,
+    });
+    expect(result.items[0].targetLabel).toMatch(/^Development · /);
+  });
+
+  it("never counts private time, whatever category or project it once had", () => {
+    const c = activity(MON, "09:00", "10:00", {
+      ...personal(false), workCategory: "FOCUS", workProjectId: "p1",
+    });
+    expect(plan([c]).cells).toEqual([]);
   });
 
   it("leaves out declined, cancelled, deadline, reminder and leave items", () => {
@@ -247,7 +275,7 @@ describe("time calculation", () => {
       activity(MON, "12:00", "13:00", personal(false)),
     ]);
     expect(cellsOf(result)).toEqual({
-      [`project:p1|${MON}`]: 1,
+      [`project:p1:MEETING|${MON}`]: 1,
       [`cat:TRAINING|${MON}`]: 2,
     });
   });
@@ -307,7 +335,7 @@ describe("overlaps between different rows", () => {
 
   it("charges neither project for the shared time until the person chooses", () => {
     const result = plan([a, b]);
-    expect(cellsOf(result)).toEqual({ [`project:p1|${MON}`]: 0.5, [`project:p2|${MON}`]: 0.5 });
+    expect(cellsOf(result)).toEqual({ [`project:p1:MEETING|${MON}`]: 0.5, [`project:p2:MEETING|${MON}`]: 0.5 });
     expect(result.overlaps).toMatchObject([
       { date: MON, minutes: 30, timeLabel: "09:30–10:00", options: [{ commitmentId: a.id }, { commitmentId: b.id }] },
     ]);
@@ -316,13 +344,13 @@ describe("overlaps between different rows", () => {
   it("gives it to the chosen one, once", () => {
     const result = plan([a, b], [decided(b, "AUTO", { overlapWins: [a.id] })]);
     expect(result.overlaps).toEqual([]);
-    expect(cellsOf(result)).toEqual({ [`project:p1|${MON}`]: 0.5, [`project:p2|${MON}`]: 1 });
+    expect(cellsOf(result)).toEqual({ [`project:p1:MEETING|${MON}`]: 0.5, [`project:p2:MEETING|${MON}`]: 1 });
   });
 
   it("asks nothing when one of them was removed", () => {
     const result = plan([a, b], [decided(b, "REMOVED")]);
     expect(result.overlaps).toEqual([]);
-    expect(cellsOf(result)).toEqual({ [`project:p1|${MON}`]: 1 });
+    expect(cellsOf(result)).toEqual({ [`project:p1:MEETING|${MON}`]: 1 });
   });
 
   it("doesn't let a declined or private one take time", () => {
@@ -331,7 +359,7 @@ describe("overlaps between different rows", () => {
       { ...b, myStatus: "DECLINED" },
       activity(MON, "09:00", "10:00", personal(false)),
     ]);
-    expect(cellsOf(result)).toEqual({ [`project:p1|${MON}`]: 1 });
+    expect(cellsOf(result)).toEqual({ [`project:p1:MEETING|${MON}`]: 1 });
   });
 });
 
@@ -432,5 +460,20 @@ describe("marking a personal commitment as work", () => {
     expect(value({ countsAsWork: true, kind: "REMINDER" })).toBeNull();
     expect(value({ countsAsWork: true, category: "DEPARTMENT", departmentId: "d1", participantIds: [] })).toBeNull();
     expect(value({ countsAsWork: "yes" })).toEqual({ countsAsWork: "Choose Private or Work." });
+  });
+
+  it("takes a category and a project only for work", () => {
+    const work = (extra: object) => {
+      const result = validateCommitment({ ...body, ...extra });
+      return result.ok ? [result.value.workCategory, result.value.workProjectId] : result.errors;
+    };
+    const chosen = { workCategory: "RESEARCH", workProjectId: "p1" };
+    expect(work({ countsAsWork: true, ...chosen })).toEqual(["RESEARCH", "p1"]);
+    expect(work({ countsAsWork: true })).toEqual([null, null]);
+    expect(work({ countsAsWork: false, ...chosen })).toEqual([null, null]);
+    expect(work(chosen)).toEqual([null, null]);
+    expect(work({ countsAsWork: true, ...chosen, kind: "LEAVE" })).toEqual([null, null]);
+    expect(work({ countsAsWork: true, workCategory: "GYM" })).toHaveProperty("workCategory");
+    expect(work({ countsAsWork: true, workProjectId: "../x" })).toHaveProperty("workProjectId");
   });
 });

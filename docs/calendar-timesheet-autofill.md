@@ -8,17 +8,25 @@ submitted or approved automatically, and all hours stay editable.
 
 | Calendar activity | Goes to |
 | --- | --- |
-| Project meeting, learning or focus time | The project's "Project meetings" row, reviewed by its project manager |
+| Project meeting | The project's "Project meetings" row, reviewed by its project manager |
+| Project focus time | The project's "Development" row |
+| Project learning | Training |
 | Department or company meeting | Meeting |
 | Department or company learning | Training |
 | Other focus time | Other |
-| Personal activity marked **Work** in the calendar form | Meeting, Training or Other, never a project |
+| Personal work with an associated project | That project's row for the activity category, e.g. Focus time → "Development" |
+| Personal work without a project | The Internal row: Meeting, Training, Research, Documentation or Other |
 
 Not counted: private and unmarked personal activities, declined, cancelled,
 deadlines, reminders, leave, and anything that hasn't ended yet. An invitation
 counts even if it was never answered; the employee can mark it as not attended.
 An all-day activity waits until the employee says it counts.
 Titles are never used to decide.
+
+A new personal commitment is work unless its owner picks **Private, not work**
+(or Deadline, Reminder or Leave) as the activity category. Personal commitments
+from before this was asked stay uncounted until the owner marks them. The server
+only accepts an associated project the person can log time to.
 
 ## How hours are worked out
 
@@ -44,6 +52,12 @@ added.
 - Submitted and approved weeks are never changed. When a reviewer sends back
   single entries, the week stays submitted, so auto-fill stays off there too.
 
+The calendar icon in a cell shows which commitments its hours came from. The
+pencil there opens the calendar's own "Edit commitment" form; the hours follow
+when it is saved. Only people who may change a commitment on the Calendar page
+can change it here. The owner may correct the time of finished personal work;
+shared commitments still can't be moved to the past.
+
 Titles are private to the employee. A reviewer sees hours marked "Calendar",
 and a title only if the employee added it as a note.
 
@@ -55,7 +69,7 @@ and a title only if the employee added it as a note.
 | Reading a week | `lib/timesheet/load-calendar-week.ts` |
 | Sync and the employee's choices | `server/timesheet/calendar-time.ts` |
 | Screen | `app/(app)/timesheet/` |
-| Tables | `TimesheetCalendarItem`, `TimesheetEntry.calendarHours`, `Commitment.countsAsWork` |
+| Tables | `TimesheetCalendarItem`, `TimesheetEntry.calendarHours`, `Commitment.countsAsWork`, `workCategory` and `workProjectId`, `ProjectTask.workCategory` |
 
 `TimesheetCalendarItem` has one row per timesheet, activity and day (unique in
 the database). Every write takes the timesheet's lock first, so refreshing or

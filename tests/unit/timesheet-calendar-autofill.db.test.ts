@@ -26,6 +26,8 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
   let wf: typeof import("@/server/timesheet-approvals/workflow");
   let queries: typeof import("@/server/timesheet-approvals/queries");
   let loader: typeof import("@/lib/timesheet/load-calendar-week");
+  let calendar: typeof import("@/server/calendar/commitments");
+  let queriesOf: typeof import("@/server/calendar/queries");
   let grid: typeof import("@/lib/timesheet/load-grid");
 
   const people = () =>
@@ -153,6 +155,8 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
     wf = await import("@/server/timesheet-approvals/workflow");
     queries = await import("@/server/timesheet-approvals/queries");
     loader = await import("@/lib/timesheet/load-calendar-week");
+    calendar = await import("@/server/calendar/commitments");
+    queriesOf = await import("@/server/calendar/queries");
     grid = await import("@/lib/timesheet/load-grid");
   });
 
@@ -440,6 +444,84 @@ describe.skipIf(!CALENDAR_DB_URL)("calendar auto-fill (database)", () => {
     expect(await summary()).toEqual(["03 Other 1"]);
     expect(await mark(false)).toEqual({ ok: true });
     expect(await summary()).toEqual([]);
+  });
+
+  it("fills in personal work by category and project, and follows an edit of finished work", async () => {
+    const dev = await fx.actor("dev");
+    const { id } = await calendar.createCommitment(dev, {
+      category: "PERSONAL", kind: "FOCUS", title: `Secret refactor ${fx.tag}`,
+      date: MON, startTime: "09:00", endTime: "11:00",
+      countsAsWork: true, workCategory: "FOCUS", workProjectId: fx.ids.alpha,
+    });
+    await make("Alpha sync", MON, "11:00", "12:00", { project: "alpha" });
+    await sync();
+    expect((await summary()).sort()).toEqual(["03 Development 2", "03 Project meetings 1"]);
+    expect((await entries()).every((e) => e.projectId === fx.ids.alpha)).toBe(true);
+    // Running it again, or at once, makes no second task or cell
+    await Promise.all([sync(), sync()]);
+    expect(await entries()).toHaveLength(2);
+    expect(await fx.db.projectTask.count({ where: { projectId: fx.ids.alpha, workCategory: "FOCUS" } })).toBe(1);
+    expect((await view()).items.map((item) => item.canEdit)).toEqual([true, false]);
+
+    // The manager sees hours on Development, never the commitment
+    await expect(queriesOf.commitmentDetail(await fx.actor("pm"), id)).rejects.toMatchObject({ status: 404 });
+    await expect(
+      calendar.updateCommitment(await fx.actor("pm"), id, { title: "x" }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    const edit = { title: "Notes", date: MON, startTime: "09:00", endTime: "10:30" };
+    await calendar.updateCommitment(dev, id, { ...edit, workCategory: "DOCUMENTATION" });
+    await sync();
+    expect((await summary()).sort()).toEqual(["03 Documentation 1.5", "03 Project meetings 1"]);
+    // Without a project it goes to the Internal row
+    await calendar.updateCommitment(dev, id, { ...edit, workProjectId: null });
+    await sync();
+    expect((await entries()).find((e) => e.title === "Documentation")).toMatchObject({
+      category: "DOCUMENTATION", projectId: null,
+    });
+    // Private: gone, and the category isn't kept
+    await calendar.updateCommitment(dev, id, { ...edit, countsAsWork: false });
+    await sync();
+    expect(await summary()).toEqual(["03 Project meetings 1"]);
+    expect(await fx.db.commitment.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      countsAsWork: false, workCategory: null, workProjectId: null,
+    });
+  });
+
+  it("refuses a project that isn't the person's, on create and edit", async () => {
+    // qa works on Alpha only
+    const qa = await fx.actor("qa");
+    const body = {
+      category: "PERSONAL", kind: "FOCUS", title: `Tests ${fx.tag}`,
+      date: TUE, startTime: "09:00", endTime: "10:00",
+      countsAsWork: true, workCategory: "TESTING",
+    };
+    const refusal = { status: 422, extra: { fieldErrors: { workProjectId: expect.any(String) } } };
+    await expect(
+      calendar.createCommitment(qa, { ...body, workProjectId: fx.ids.bravo }),
+    ).rejects.toMatchObject(refusal);
+    const { id } = await calendar.createCommitment(qa, { ...body, workProjectId: fx.ids.alpha });
+    await expect(
+      calendar.updateCommitment(qa, id, { ...body, workProjectId: fx.ids.bravo }),
+    ).rejects.toMatchObject(refusal);
+    const scopes = await queriesOf.calendarScopes(qa);
+    expect(scopes.workProjects.map((p) => p.id)).toEqual([fx.ids.alpha]);
+  });
+
+  it("lets people correct the time of their own finished work, but not book new work in the past", async () => {
+    const dev = await fx.actor("dev");
+    const id = await make("Past work", "2025-03-03", "09:00", "10:00", { personal: true, kind: "FOCUS" });
+    const past = { title: "Past work", date: "2025-03-03", startTime: "09:00", endTime: "11:00" };
+    await calendar.updateCommitment(dev, id, past);
+    expect((await fx.db.commitment.findUniqueOrThrow({ where: { id } })).endsAt).toEqual(at("2025-03-03", "11:00"));
+    await expect(
+      calendar.createCommitment(dev, { ...past, category: "PERSONAL", kind: "FOCUS" }),
+    ).rejects.toMatchObject({ status: 422 });
+    // Other people have answered a shared one, so it can't move to the past
+    const shared = await make("Past meeting", "2025-03-04", "09:00", "10:00", { project: "alpha" });
+    await expect(
+      calendar.updateCommitment(await fx.actor("pm"), shared, { ...past, date: "2025-03-04" }),
+    ).rejects.toMatchObject({ status: 422 });
   });
 
   it("checks the values it is given", async () => {

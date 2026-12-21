@@ -154,6 +154,7 @@ describe("commitment form renders", () => {
       DEPARTMENT: [],
       COMPANY: false,
     },
+    workProjects: [],
     isItAdmin: false,
   };
   it("offers only permitted types, the whole-day toggle and a default 1-hour reminder", () => {

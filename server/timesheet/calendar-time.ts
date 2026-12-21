@@ -10,8 +10,10 @@
  * Only drafts and weeks sent back as a whole are ever changed.
  */
 import type { Prisma } from "@/generated/prisma/client";
+import type { WorkCategory } from "@/lib/calendar/kinds";
 import { prisma } from "@/lib/prisma";
 import {
+  PROJECT_WORK_TITLE,
   cellOutcome,
   hoursAfterReview,
   targetKey,
@@ -181,18 +183,26 @@ function isInStep(work: ReturnType<typeof workOut>): boolean {
 // Writing it
 // ---------------------------------------------------------------------------
 
-/** The project's "Project meetings" task, made the first time it is needed */
-async function meetingsTask(tx: Tx, projectId: string, createdById: string) {
+/** The project's task for this kind of work, made the first time it is needed */
+async function workTask(tx: Tx, projectId: string, work: WorkCategory, createdById: string) {
+  // Meetings tasks from before there were others have no category
+  const workCategory = work === "MEETING" ? null : work;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"calendar-task:" + projectId}))`;
   const select = { id: true, title: true } as const;
   return (
     (await tx.projectTask.findFirst({
-      where: { projectId, source: "CALENDAR", isActive: true },
+      where: { projectId, source: "CALENDAR", workCategory, isActive: true },
       select,
       orderBy: { createdAt: "asc" },
     })) ??
     (await tx.projectTask.create({
-      data: { projectId, title: "Project meetings", source: "CALENDAR", createdById },
+      data: {
+        projectId,
+        title: PROJECT_WORK_TITLE[work],
+        source: "CALENDAR",
+        workCategory,
+        createdById,
+      },
       select,
     }))
   );
@@ -207,12 +217,14 @@ async function createCell(
 ): Promise<string> {
   const { target } = cell;
   const task =
-    target.kind === "projectMeetings" ? await meetingsTask(tx, target.projectId, employeeId) : null;
+    target.kind === "project"
+      ? await workTask(tx, target.projectId, target.work, employeeId)
+      : null;
   const entry = await tx.timesheetEntry.create({
     data: {
       timesheetId,
       date: toDbDate(cell.date),
-      projectId: target.kind === "projectMeetings" ? target.projectId : null,
+      projectId: target.kind === "project" ? target.projectId : null,
       taskId: task?.id ?? null,
       category: target.kind === "category" ? target.category : null,
       title: task?.title ?? targetLabel(target),

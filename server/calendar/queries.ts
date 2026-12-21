@@ -2,6 +2,7 @@
 // private fields are only fetched for commitments the viewer may see.
 import { unstable_rethrow } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { loadLoggableProjects } from "@/lib/timesheet/load";
 import {
   canManage,
   canViewDetails,
@@ -70,7 +71,7 @@ export async function calendarScopes(actor: Actor) {
   const viewProjectIds = [
     ...new Set([...actor.managedProjectIds, ...actor.headedDeptProjectIds]),
   ];
-  const [projects, department, me] = await Promise.all([
+  const [projects, department, me, workProjects] = await Promise.all([
     prisma.project.findMany({
       where: { id: { in: viewProjectIds } },
       select: { id: true, name: true, code: true },
@@ -86,6 +87,7 @@ export async function calendarScopes(actor: Actor) {
       where: { id: actor.employeeId },
       select: { jobTitle: true },
     }),
+    loadLoggableProjects(actor.employeeId),
   ]);
   return {
     me: {
@@ -112,6 +114,8 @@ export async function calendarScopes(actor: Actor) {
           : [],
       COMPANY: scopes.COMPANY,
     },
+    /** Projects the person's own work can be for */
+    workProjects: workProjects.map(({ id, name }) => ({ id, name })),
     isItAdmin: actor.systemRole === "IT_ADMIN",
   };
 }
@@ -410,6 +414,7 @@ export async function commitmentDetail(actor: Actor, id: string) {
   const c = await prisma.commitment.findUnique({
     where: { id },
     include: {
+      workProject: { select: { id: true, name: true } },
       project: {
         select: {
           id: true,
@@ -547,6 +552,8 @@ export async function commitmentDetail(actor: Actor, id: string) {
     kind: c.kind,
     // Personal details are only ever loaded for their owner
     countsAsWork: c.countsAsWork,
+    workCategory: c.workCategory,
+    workProject: c.workProject,
     status: c.status,
     title: c.title,
     description: c.description,

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 import { CrossIcon, TickIcon } from "@/components/layout/icons";
-import { KIND_LABEL, isTimeSpent } from "@/lib/calendar/kinds";
+import { isTimeSpent } from "@/lib/calendar/kinds";
 import { COLOMBO_OFFSET_MINUTES } from "@/lib/calendar/time";
 import {
   addedSummary,
@@ -340,7 +340,7 @@ function ItemList({
                   {item.title}
                 </span>
                 <span className="text-sub block text-[11.5px]">
-                  {KIND_LABEL[item.kind]} · {shortDate(item.date)}, {item.timeLabel}
+                  {item.activity} · {shortDate(item.date)}, {item.timeLabel}
                   {item.scopeName ? ` · ${item.scopeName}` : ""}
                 </span>
               </span>
@@ -442,7 +442,7 @@ function Details({
       <p className="text-sub m-0 flex items-center gap-2 text-[11.5px]">
         <span aria-hidden="true" data-cat={item.category} className="ts-cal-dot size-2.5 rounded-[3px]" />
         {CATEGORY_LABEL[item.category]}
-        {scope} · {KIND_LABEL[item.kind]}
+        {scope} · {item.activity}
       </p>
       <h3 className="text-ink m-0 mt-1.5 text-[15px] font-semibold">{item.title}</h3>
       <p className="text-ink m-0 mt-0.5 text-[13px]">

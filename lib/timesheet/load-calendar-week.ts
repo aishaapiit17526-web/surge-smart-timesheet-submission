@@ -1,5 +1,6 @@
 import type { Prisma, SystemRole } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { KIND_LABEL } from "@/lib/calendar/kinds";
 import { colomboDayBounds } from "@/lib/calendar/time";
 import { actorFor, type Actor } from "@/server/calendar/core";
 import { myCalendarProjectIds, stillOnMyCalendar } from "@/server/calendar/queries";
@@ -10,6 +11,7 @@ import {
   minutesLabel,
   planCalendarWeek,
   targetLabel,
+  workTaskKey,
   type CalendarDecision,
   type CalendarItem,
   type CalendarPlan,
@@ -70,7 +72,7 @@ const SHEET = {
       source: true,
       editedByUser: true,
       calendarHours: true,
-      task: { select: { source: true, projectId: true, title: true } },
+      task: { select: { source: true, projectId: true, title: true, workCategory: true } },
       project: { select: { name: true } },
       notes: { select: { id: true, hours: true, commitmentId: true, scheduleVersion: true } },
     },
@@ -137,8 +139,8 @@ function sheetCells(sheet: CalendarSheet, calendarTasks: Map<string, string>): S
   return sheet.entries.flatMap((entry) => {
     // Old calendar entries have no row on the grid
     if (!entry.taskId && !entry.category) return [];
-    const isCalendarRow =
-      entry.task !== null && calendarTasks.get(entry.task.projectId) === entry.taskId;
+    const workKey = entry.task && workTaskKey(entry.task.projectId, entry.task.workCategory);
+    const isCalendarRow = workKey !== null && calendarTasks.get(workKey) === entry.taskId;
     const linked = entry.notes.filter((note) => note.commitmentId !== null);
     return [
       {
@@ -146,7 +148,7 @@ function sheetCells(sheet: CalendarSheet, calendarTasks: Map<string, string>): S
         target: entry.category
           ? `cat:${entry.category}`
           : isCalendarRow
-            ? `project:${entry.task!.projectId}`
+            ? `project:${workKey}`
             : `task:${entry.taskId}`,
         date: toDateString(entry.date),
         hours: hoursOf(entry),
@@ -198,6 +200,26 @@ function decisionsOf(sheet: CalendarSheet | null): SavedDecision[] {
 }
 
 /**
+ * Offers "Edit details" on the timesheet. The calendar's own check
+ * (server/calendar/commitments.ts) decides when they save.
+ */
+function mayEdit(
+  actor: Actor,
+  c: { category: string; projectId: string | null; departmentId: string | null; createdById: string },
+): boolean {
+  switch (c.category) {
+    case "PERSONAL":
+      return c.createdById === actor.employeeId;
+    case "PROJECT":
+      return c.projectId !== null && actor.managedProjectIds.includes(c.projectId);
+    case "DEPARTMENT":
+      return c.departmentId !== null && actor.headedDepartmentId === c.departmentId;
+    default:
+      return actor.hasCompanyAuthority;
+  }
+}
+
+/**
  * The given weeks as saved, next to what the person's own calendar says.
  * Only commitments they take part in and can still see, the same as on their
  * Calendar page. Pass a transaction as `db` to read inside it.
@@ -234,6 +256,8 @@ export async function readCalendarWeeks(
           kind: true,
           status: true,
           countsAsWork: true,
+          workCategory: true,
+          workProjectId: true,
           startsAt: true,
           endsAt: true,
           allDay: true,
@@ -244,6 +268,7 @@ export async function readCalendarWeeks(
           createdById: true,
           scheduleVersion: true,
           project: { select: { name: true } },
+          workProject: { select: { name: true } },
           department: { select: { name: true } },
         },
       },
@@ -251,13 +276,14 @@ export async function readCalendarWeeks(
   });
   const tasks = await db.projectTask.findMany({
     where: { projectId: { in: [...owner.projects.keys()] }, source: "CALENDAR", isActive: true },
-    select: { id: true, projectId: true },
+    select: { id: true, projectId: true, workCategory: true },
     orderBy: { createdAt: "asc" },
   });
 
   const calendarTasks = new Map<string, string>();
   for (const task of tasks) {
-    if (!calendarTasks.has(task.projectId)) calendarTasks.set(task.projectId, task.id);
+    const key = workTaskKey(task.projectId, task.workCategory);
+    if (!calendarTasks.has(key)) calendarTasks.set(key, task.id);
   }
   const projectIds = myCalendarProjectIds(owner.actor);
   const commitments: WeekCommitment[] = rows
@@ -275,12 +301,15 @@ export async function readCalendarWeeks(
       reservesWholeDay: c.reservesWholeDay,
       localDate: toDateString(c.localDate),
       projectId: c.projectId,
-      scopeName: c.project?.name ?? c.department?.name ?? null,
+      scopeName: c.project?.name ?? c.workProject?.name ?? c.department?.name ?? null,
       scheduleVersion: c.scheduleVersion,
       myStatus: status,
       isOrganiser,
       cancelled: c.status === "CANCELLED",
       countsAsWork: c.countsAsWork,
+      workCategory: c.workCategory,
+      workProjectId: c.workProjectId,
+      canEdit: mayEdit(owner.actor, c),
     }));
 
   return new Map(
@@ -464,6 +493,8 @@ function lockedView(state: CalendarWeekState): CalendarWeekView {
       allDay: false,
       timeLabel: `${minutesLabel(from)}–${minutesLabel(end)}`,
       scopeName: null,
+      activity: KIND_LABEL[row.commitment?.kind ?? "MEETING"],
+      canEdit: false,
       unanswered: false,
       startsAt: row.startsAt.toISOString(),
       endsAt: row.endsAt.toISOString(),
