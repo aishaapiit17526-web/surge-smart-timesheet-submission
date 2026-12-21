@@ -23,7 +23,11 @@ export interface CalendarFixture {
   cleanup: () => Promise<void>;
 }
 
-/** People: head (Head of Dept), pm (PM of Alpha), pm2 (PM of Bravo), dev, dev2, qa, outsider (other dept). */
+/**
+ * People: head (Head of Tech), pm (PM of Alpha, member of Bravo), pm2 (PM of
+ * Bravo), dev (Alpha and Bravo), dev2 and qa (Alpha), hr and outsider (other
+ * department).
+ */
 export async function createCalendarFixture(): Promise<CalendarFixture> {
   // server/* modules use the app's shared client, so point it here first
   process.env.DATABASE_URL = CALENDAR_DB_URL;
@@ -37,7 +41,12 @@ export async function createCalendarFixture(): Promise<CalendarFixture> {
   const other = await db.department.create({ data: { name: `${tag} Other` } });
   ids.dept = dept.id;
   ids.otherDept = other.id;
-  const make = async (key: string, departmentId = dept.id) => {
+  const make = async (
+    key: string,
+    departmentId = dept.id,
+    systemRole:
+      "EMPLOYEE" | "PROJECT_MANAGER" | "DEPARTMENT_HEAD" | "HR" = "EMPLOYEE",
+  ) => {
     const p = await db.employeeProfile.create({
       data: {
         employeeNo: `${tag}-${key}`,
@@ -45,11 +54,16 @@ export async function createCalendarFixture(): Promise<CalendarFixture> {
         email: `${key}.${tag}@example.test`,
         jobTitle: key,
         departmentId,
+        systemRole,
       },
     });
     ids[key] = p.id;
   };
-  for (const key of ["head", "pm", "pm2", "dev", "dev2", "qa"]) await make(key);
+  await make("head", dept.id, "DEPARTMENT_HEAD");
+  await make("pm", dept.id, "PROJECT_MANAGER");
+  await make("pm2", dept.id, "PROJECT_MANAGER");
+  for (const key of ["dev", "dev2", "qa"]) await make(key);
+  await make("hr", other.id, "HR");
   await make("outsider", other.id);
   await db.department.update({
     where: { id: dept.id },

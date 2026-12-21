@@ -1,19 +1,24 @@
 // Server-only. Approved 17 Dec 2026 (option B).
 //
-// The Project module calls this right after it removes a ProjectAssignment,
-// or after it changes a project's manager (call it for the previous PM).
-// That one call is the only change outside the Calendar module, and it is
-// not wired in yet: it needs the main-branch Project module file.
+// Keeps Calendar participation in step with project membership and employee
+// status. Callers pass their own transaction, so the membership change and
+// this clean-up commit or roll back together:
+//   - removeProjectMember (server/projects.ts) calls onProjectMembershipEnded,
+//   - a change of project manager calls onProjectManagerChanged for the
+//     previous PM (the app has no screen for that yet; use it when one exists),
+//   - deactivating an employee (server/employees.ts) calls onEmployeeDeactivated.
 //
-// For the employee who left, on that project's commitments that have not
-// ended yet, it:
+// For the person concerned, on commitments that have not ended yet
+// (endsAt > now, the Calendar's definition of upcoming), it:
 //   - marks their participation removed (time released, access gone),
-//   - cancels their scheduled reminders,
+//   - cancels their own scheduled reminders for it,
 //   - sends one "removed" notification per commitment,
 //   - writes one audit entry per commitment.
-// Past commitments and history are untouched. Commitments the employee
-// created are left alone (the organiser keeps their own booking). The
-// read-time membership checks stay in place as a safety net.
+// Past commitments and history are untouched. Commitments the person
+// organised are left alone (the organiser keeps their own booking), and other
+// participants' rows and reminders are never changed. Running it again finds
+// nothing left to remove, so it adds no duplicate notifications or audit
+// entries. The read-time membership checks stay in place as a safety net.
 import { prisma } from "@/lib/prisma";
 import {
   audit,
@@ -110,4 +115,97 @@ async function endMembership(
     }
     return { removedFrom: rows.length };
   }
+}
+
+/**
+ * A project's manager changed. The previous PM loses this project's upcoming
+ * commitments only if they are no longer on the project at all (still a team
+ * member, or PM again, means nothing changes).
+ */
+export async function onProjectManagerChanged(
+  input: {
+    projectId: string;
+    previousManagerId: string;
+    actorId: string;
+    now?: Date;
+  },
+  tx?: Tx,
+) {
+  return onProjectMembershipEnded(
+    {
+      projectId: input.projectId,
+      employeeId: input.previousManagerId,
+      actorId: input.actorId,
+      now: input.now,
+    },
+    tx,
+  );
+}
+
+/**
+ * HR deactivated an employee: take them off every upcoming commitment they
+ * were invited to (company, department and project; personal commitments are
+ * always their own, so they stay). Pass the deactivation's transaction as `tx`.
+ */
+export async function onEmployeeDeactivated(
+  input: { employeeId: string; actorId: string; now?: Date },
+  tx?: Tx,
+) {
+  return tx
+    ? endParticipation(tx, input)
+    : prisma.$transaction((t) => endParticipation(t, input), TX_OPTIONS);
+}
+
+async function endParticipation(
+  tx: Tx,
+  input: { employeeId: string; actorId: string; now?: Date },
+) {
+  const { employeeId, actorId } = input;
+  const now = input.now ?? new Date();
+  const employee = await tx.employeeProfile.findUnique({
+    where: { id: employeeId },
+    select: { isActive: true },
+  });
+  // Reactivated in the meantime (or gone): nothing to do.
+  if (!employee || employee.isActive) return { removedFrom: 0 };
+
+  await lockEmployees(tx, [employeeId]);
+  const rows = await tx.commitmentParticipant.findMany({
+    where: {
+      employeeId,
+      removedAt: null,
+      isOrganiser: false,
+      commitment: {
+        status: "ACTIVE",
+        endsAt: { gt: now },
+        createdById: { not: employeeId },
+      },
+    },
+    select: {
+      id: true,
+      addedAt: true,
+      commitment: { select: { id: true, title: true, startsAt: true } },
+    },
+  });
+
+  for (const row of rows) {
+    const c = row.commitment;
+    await tx.commitmentParticipant.update({
+      where: { id: row.id },
+      data: { removedAt: now, removedById: actorId },
+    });
+    await cancelOccurrences(tx, c.id, employeeId);
+    await notify(tx, [employeeId], {
+      type: "REMOVED",
+      commitmentId: null, // an inactive employee has no access, so no link
+      title: `Removed from ${c.title}`,
+      body: `Your account was deactivated, so ${c.title} (${formatShortDateTime(c.startsAt)}) was removed from your calendar.`,
+      // One per participation: a repeat call cannot add a second one.
+      dedupeKey: () => `deactivated:${row.id}:${row.addedAt.getTime()}`,
+    });
+    await audit(tx, actorId, "PARTICIPANT_REMOVED_EMPLOYEE_DEACTIVATED", c.id, {
+      employeeId,
+    });
+  }
+  return { removedFrom: rows.length };
 }

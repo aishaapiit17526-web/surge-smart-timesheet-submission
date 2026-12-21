@@ -10,6 +10,7 @@ import {
   type EmployeeStatus,
 } from "@/lib/employees";
 import { prisma } from "@/lib/prisma";
+import { onEmployeeDeactivated } from "@/server/calendar/membership";
 import type {
   EmployeeFieldErrors,
   EmployeeInput,
@@ -409,6 +410,9 @@ export async function setEmployeeActive(
       where: { id },
       data: { isActive: active },
     });
+    // Same transaction: a deactivated employee leaves upcoming commitments
+    if (!active)
+      await onEmployeeDeactivated({ employeeId: id, actorId: actor.id }, tx);
 
     await tx.auditLog.create({
       data: {
