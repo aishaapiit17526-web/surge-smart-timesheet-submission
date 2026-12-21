@@ -13,6 +13,7 @@ import {
   type TaskOption,
 } from "@/lib/timesheet/grid";
 import {
+  shortDate,
   submitReminderAt,
   weekDates,
   weekRangeLabel,
@@ -57,7 +58,8 @@ export function TimesheetScreen({
   const groups = withAddedTasks(week, addedTasks[week.weekStart] ?? []);
   const dayTotals = gridDayTotals(groups);
   const total = dayTotals.reduce((sum, hours) => sum + hours, 0);
-  const overtime = weekOvertime(dayTotals);
+  const target = week.targetHours;
+  const overtime = weekOvertime(dayTotals, target);
 
   const shownTaskIds = new Set(
     groups.flatMap((group) =>
@@ -162,7 +164,7 @@ export function TimesheetScreen({
           <span className="text-ink text-[30px] font-semibold">
             {formatCellHours(total)}
           </span>{" "}
-          <span className="text-sub">of {STANDARD_WEEK_HOURS} hours</span>
+          <span className="text-sub">of {target} hours</span>
         </p>
         <div
           aria-hidden="true"
@@ -171,14 +173,14 @@ export function TimesheetScreen({
           <div
             className="bg-ink h-full"
             style={{
-              width: `${(Math.min(total, STANDARD_WEEK_HOURS) / Math.max(total, STANDARD_WEEK_HOURS)) * 100}%`,
+              width: `${total > 0 || target > 0 ? (Math.min(total, target) / Math.max(total, target)) * 100 : 0}%`,
             }}
           />
-          {total > STANDARD_WEEK_HOURS && (
+          {total > target && (
             <div
               className="bg-brand h-full"
               style={{
-                width: `${((total - STANDARD_WEEK_HOURS) / total) * 100}%`,
+                width: `${((total - target) / total) * 100}%`,
               }}
             />
           )}
@@ -187,6 +189,15 @@ export function TimesheetScreen({
           <span className="bg-danger-bg text-danger rounded-full px-3 py-1 text-xs font-semibold">
             {formatDuration(overtime)} overtime
           </span>
+        )}
+        {target < STANDARD_WEEK_HOURS && (
+          <p className="text-sub m-0 w-full text-sm">
+            {STANDARD_WEEK_HOURS - target} hours fewer this week:{" "}
+            {week.nonWorkingDays
+              .map((d) => `${shortDate(d.date)} ${d.names.join(" · ")}`)
+              .join(", ")}
+            . You can still log time on these days.
+          </p>
         )}
       </div>
 

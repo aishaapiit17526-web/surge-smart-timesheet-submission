@@ -96,10 +96,12 @@ export function HoursGrid({
             <span className="text-sub text-[11px]">Task</span>
             {days.map((date) => {
               const { weekday, day, month } = dateParts(date);
+              const off = week.nonWorkingDays.find((d) => d.date === date);
               return (
                 <span
                   key={date}
                   aria-current={date === today ? "date" : undefined}
+                  title={off ? off.names.join(" · ") : undefined}
                   className={`rounded-xl py-1.5 text-center ${date === today ? "bg-ink/6" : ""}`}
                 >
                   <span className="text-sub block text-[11px] font-semibold tracking-[0.08em] uppercase">
@@ -109,6 +111,11 @@ export function HoursGrid({
                     {day}
                   </span>
                   <span className="text-sub block text-[11px]">{month}</span>
+                  {off && (
+                    <span className="text-brand block truncate px-1 text-[11px] font-semibold">
+                      {off.names.join(" · ")}
+                    </span>
+                  )}
                 </span>
               );
             })}

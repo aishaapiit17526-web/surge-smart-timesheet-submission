@@ -8,7 +8,7 @@ import {
   weekdayIndex,
   type DateKey,
 } from "@/lib/calendar/time";
-import type { Item } from "./api";
+import type { Item, NonWorkingDate } from "./api";
 
 const HOUR_PX = 52;
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -24,6 +24,24 @@ function label(item: Item) {
       : "";
   const who = item.personName ? `${item.personName}: ` : "";
   return `${who}${item.busy ? "Busy" : item.title}, ${time}${item.scopeName ? `, ${item.scopeName}` : ""}${status}`;
+}
+
+const TYPE_LABEL: Record<NonWorkingDate["types"][number], string> = {
+  PUBLIC: "Public holiday",
+  POYA: "Poya day",
+  COMPANY: "Company holiday",
+};
+
+/** A non-working day marker: shown, never clickable, never a commitment. */
+function Holiday({ day }: { day: NonWorkingDate }) {
+  const name = day.names.join(" · ");
+  const kinds = day.types.map((t) => TYPE_LABEL[t]).join(", ");
+  return (
+    <div className="sc-holiday" title={`${name} (${kinds})`}>
+      <span className="sc-sr">{kinds}: </span>
+      {name}
+    </div>
+  );
 }
 
 /** Title lines a timed block can show, and whether its time fits on its own row. */
@@ -143,12 +161,14 @@ export function TimeGrid({
   today,
   now,
   onOpen,
+  nonWorkingDays = [],
 }: {
   days: DateKey[];
   items: Item[];
   today: DateKey;
   now: Date;
   onOpen: (item: Item) => void;
+  nonWorkingDays?: NonWorkingDate[];
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -190,6 +210,11 @@ export function TimeGrid({
               </div>
               {days.map((d) => (
                 <div key={d}>
+                  {nonWorkingDays
+                    .filter((h) => h.date === d)
+                    .map((h) => (
+                      <Holiday key={h.date} day={h} />
+                    ))}
                   {byDay(d, true).map((i, n) => (
                     <EventButton
                       key={i.id ?? `b${n}`}
@@ -266,12 +291,14 @@ export function MonthGrid({
   today,
   onOpen,
   onPickDay,
+  nonWorkingDays = [],
 }: {
   date: DateKey;
   items: Item[];
   today: DateKey;
   onOpen: (item: Item) => void;
   onPickDay: (day: DateKey) => void;
+  nonWorkingDays?: NonWorkingDate[];
 }) {
   const keys = monthGridKeys(date);
   const month = date.slice(0, 7);
@@ -307,6 +334,11 @@ export function MonthGrid({
               >
                 {dayNum(k)}
               </button>
+              {nonWorkingDays
+                .filter((h) => h.date === k)
+                .map((h) => (
+                  <Holiday key={h.date} day={h} />
+                ))}
               {dayItems.slice(0, 3).map((i, n) => (
                 <EventButton
                   key={i.id ?? `b${n}`}

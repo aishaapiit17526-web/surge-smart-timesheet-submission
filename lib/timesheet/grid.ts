@@ -83,14 +83,18 @@ export function dayOvertime(hours: number): number {
 }
 
 /**
- * Overtime for the week: the hours above the normal week, or, if more, the
- * hours above a normal day added up over the days. So a 10-hour Monday is
- * 2 hours of overtime even in a short week.
+ * Overtime for the week: the hours above the week's target (40, or less in a
+ * week with non-working days), or, if more, the hours above a normal day
+ * added up over the days. So a 10-hour Monday is 2 hours of overtime even in
+ * a short week.
  */
-export function weekOvertime(dayTotals: number[]): number {
+export function weekOvertime(
+  dayTotals: number[],
+  targetHours: number = STANDARD_WEEK_HOURS,
+): number {
   const total = dayTotals.reduce((sum, hours) => sum + hours, 0);
   const daily = dayTotals.reduce((sum, hours) => sum + dayOvertime(hours), 0);
-  return roundHours(Math.max(total - STANDARD_WEEK_HOURS, daily, 0));
+  return roundHours(Math.max(total - targetHours, daily, 0));
 }
 
 /** The most this cell can hold without its day going over the limit */
@@ -233,6 +237,10 @@ export interface GridWeek {
   groups: GridGroup[];
   /** Why the week (or some of its cells) came back, one per reviewer note */
   returnNotes: { by: string; reason: string }[];
+  /** Expected hours: 40, less 8 per weekday non-working day */
+  targetHours: number;
+  /** This week's non-working days (Mon-Fri), one per date */
+  nonWorkingDays: { date: string; names: string[] }[];
 }
 
 /** A task that can be added as a row */

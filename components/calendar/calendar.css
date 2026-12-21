@@ -535,6 +535,26 @@
   flex-shrink: 0;
 }
 
+/* Non-working days: a marker, not a commitment (no button, no invite). */
+.sc-holiday {
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sc-red-text);
+  border: 1px dashed currentColor;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    color-mix(in srgb, currentColor 9%, transparent) 6px 12px
+  );
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
 /* Panel + time grid */
 .sc-panel {
   border-radius: var(--sc-radius);

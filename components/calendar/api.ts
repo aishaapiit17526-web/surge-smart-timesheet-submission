@@ -25,6 +25,13 @@ export interface Item {
   personName?: string;
 }
 
+/** A public holiday, Poya day or company holiday (not a commitment). */
+export interface NonWorkingDate {
+  date: string;
+  names: string[];
+  types: ("PUBLIC" | "POYA" | "COMPANY")[];
+}
+
 export interface Scopes {
   me: { id: string; fullName: string; jobTitle: string };
   viewing: {

@@ -1,3 +1,5 @@
+import { loadNonWorkingDays } from "@/lib/timesheet/load-non-working-days";
+import { groupByDate } from "@/lib/timesheet/working-days";
 import { createCommitment } from "@/server/calendar/commitments";
 import { handle, readJson, requireActor } from "@/server/calendar/core";
 import {
@@ -16,13 +18,29 @@ export async function GET(request: Request) {
       url.searchParams.get("from"),
       url.searchParams.get("to"),
     );
+    // Shared non-working days for the range (not commitments: no participants,
+    // invitations or reminders). parseRange has validated both dates.
+    const nonWorkingDays = groupByDate(
+      await loadNonWorkingDays(
+        url.searchParams.get("from")!,
+        url.searchParams.get("to")!,
+      ),
+    );
     const [kind, id = ""] = (url.searchParams.get("view") ?? "me").split(":");
     if (kind === "me")
-      return { kind, items: await myCalendar(actor, start, end) };
+      return {
+        kind,
+        items: await myCalendar(actor, start, end),
+        nonWorkingDays,
+      };
     const viewing = (
       kind === "organisation" ? { kind } : { kind, id }
     ) as Viewing;
-    return { kind, ...(await teamCalendar(actor, viewing, start, end)) };
+    return {
+      kind,
+      ...(await teamCalendar(actor, viewing, start, end)),
+      nonWorkingDays,
+    };
   });
 }
 

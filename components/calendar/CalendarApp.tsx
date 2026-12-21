@@ -26,6 +26,7 @@ import {
   type Detail,
   type Filter,
   type Item,
+  type NonWorkingDate,
   type Scopes,
   type ViewMode,
 } from "./api";
@@ -194,6 +195,7 @@ function CalendarScreen() {
   const [view, setView] = useState(initial.view);
   const [employeeName, setEmployeeName] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  const [nonWorkingDays, setNonWorkingDays] = useState<NonWorkingDate[]>([]);
   const [team, setTeam] = useState<{
     rows: TeamRow[];
     items: Record<string, Item[]>;
@@ -240,8 +242,10 @@ function CalendarScreen() {
         kind: string;
         items?: Item[];
         rows?: TeamRow[];
+        nonWorkingDays?: NonWorkingDate[];
         [k: string]: unknown;
       }>(`/commitments?from=${from}&to=${to}&view=${encodeURIComponent(view)}`);
+      setNonWorkingDays(r.nonWorkingDays ?? []);
       if (r.kind === "me") {
         setItems(r.items ?? []);
         setTeam(null);
@@ -510,6 +514,7 @@ function CalendarScreen() {
               date={date}
               items={mergedTeam}
               today={today}
+              nonWorkingDays={nonWorkingDays}
               onOpen={(i) => i.id && setDetailId(i.id)}
               onPickDay={(d) => {
                 setDate(d);
@@ -539,6 +544,7 @@ function CalendarScreen() {
             date={date}
             items={visible(items)}
             today={today}
+            nonWorkingDays={nonWorkingDays}
             onOpen={(i) => i.id && setDetailId(i.id)}
             onPickDay={(d) => {
               setDate(d);
@@ -551,6 +557,7 @@ function CalendarScreen() {
             items={visible(items)}
             today={today}
             now={now}
+            nonWorkingDays={nonWorkingDays}
             onOpen={(i) => i.id && setDetailId(i.id)}
           />
         )}

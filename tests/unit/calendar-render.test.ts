@@ -187,3 +187,42 @@ describe("event chip layout", () => {
     expect(blockLayout(76)).toEqual({ lines: 2, stacked: true, tight: false }); // 90 min
   });
 });
+
+describe("non-working days in the calendar", () => {
+  // Synthetic test date and names, not official holidays
+  const holiday = {
+    date: "2026-12-16",
+    names: ["Test holiday", "Test Poya"],
+    types: ["PUBLIC" as const, "POYA" as const],
+  };
+  it("shows them in the all-day row and the month grid as markers, not commitments", () => {
+    for (const html of [
+      renderToString(
+        h(TimeGrid, {
+          days: workWeekKeys("2026-12-17"),
+          today: "2026-12-17",
+          now: new Date(at("2026-12-17", "11:30")),
+          onOpen: noop,
+          items: [],
+          nonWorkingDays: [holiday],
+        }),
+      ),
+      renderToString(
+        h(MonthGrid, {
+          date: "2026-12-17",
+          today: "2026-12-17",
+          onOpen: noop,
+          onPickDay: noop,
+          items: [],
+          nonWorkingDays: [holiday],
+        }),
+      ),
+    ]) {
+      expect(html).toContain('class="sc-holiday"');
+      expect(html).toContain("Test holiday · Test Poya");
+      expect(html).toContain("Public holiday, Poya day: ");
+      expect(html).not.toMatch(/<button[^>]*sc-holiday/);
+      expect(html).not.toContain("sc-ev");
+    }
+  });
+});
