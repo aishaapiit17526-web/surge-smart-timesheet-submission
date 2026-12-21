@@ -40,7 +40,7 @@ export type WorkflowResult<T extends object = object> =
   | { ok: false; error: string };
 
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
-const STALE =
+export const STALE =
   "This timesheet changed since you opened it. Reload the page to see the latest version.";
 const REVIEWER_ACTED =
   "A reviewer has already acted on this timesheet, so it can't be recalled.";

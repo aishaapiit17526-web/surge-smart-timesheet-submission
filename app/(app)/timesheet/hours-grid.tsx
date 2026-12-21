@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarIcon, LockIcon } from "@/components/layout/icons";
 import {
   dayOvertime,
   formatCellHours,
   formatDuration,
+  gridDayTotals,
   type GridCell,
   type GridGroup,
   type GridRow,
@@ -35,12 +36,17 @@ export function HoursGrid({
   addableTasks,
   jiraNote,
   highlight,
+  copied,
+  copyButton,
+  copyBar,
   compact,
+  addingTask,
   onAddTask,
 }: {
   week: GridWeek;
-  /** The week's groups, with any task rows added on this page */
+  /** The week's groups, with the preview of a copy filled in */
   groups: GridGroup[];
+  /** The saved hours per day, without the preview */
   dayTotals: number[];
   today: string;
   /** Tasks that can still be added as a row */
@@ -49,15 +55,23 @@ export function HoursGrid({
   jiraNote: string | null;
   /** Cells meetings picked in the calendar would go to: "<row id>|<date>" */
   highlight: Set<string>;
+  /** Cells the preview fills in: "<row id>|<date>" */
+  copied: Set<string>;
+  /** "Copy last week" and its bar, or null */
+  copyButton: ReactNode;
+  copyBar: ReactNode;
   /** The calendar is open beside the grid */
   compact: boolean;
+  /** An added task is being saved */
+  addingTask: boolean;
   onAddTask: (task: TaskOption) => void;
 }) {
   const columns = compact ? COMPACT_COLUMNS : COLUMNS;
   // "<row id>|<day>" of the cell whose form is open
   const [openCell, setOpenCell] = useState<string | null>(null);
   const days = weekDates(week.weekStart);
-  const weekTotal = dayTotals.reduce((sum, hours) => sum + hours, 0);
+  const shownTotals = gridDayTotals(groups);
+  const weekTotal = shownTotals.reduce((sum, hours) => sum + hours, 0);
 
   /** Can this cell's hours be changed now? */
   function canEdit(row: GridRow, cell: GridCell): boolean {
@@ -94,6 +108,7 @@ export function HoursGrid({
           {jiraNote && week.mode === "edit" && (
             <p className="text-sub m-0 text-xs">{jiraNote}</p>
           )}
+          {copyButton}
           {week.mode === "readonly" ? (
             <ViewOnlyChip approved={week.chip === "Approved"} />
           ) : (
@@ -102,13 +117,15 @@ export function HoursGrid({
         </div>
       </div>
 
+      {copyBar}
+
       {/* Scrolls sideways on small screens; the form opens as a sheet there */}
       <div className="max-desktop:overflow-x-auto">
         <div className={compact ? "wide:min-w-[520px] min-w-[720px]" : "min-w-[720px]"}>
           <div
-            className={`${columns} border-row-line items-end border-b pb-2`}
+            className={`${columns} border-row-line items-end border-b`}
           >
-            <span className="text-sub text-[11px]">Task</span>
+            <span className="text-sub pb-2 text-[11px]">Task</span>
             {days.map((date) => {
               const { weekday, day, month } = dateParts(date);
               const off = week.nonWorkingDays.find((d) => d.date === date);
@@ -117,7 +134,7 @@ export function HoursGrid({
                   key={date}
                   aria-current={date === today ? "date" : undefined}
                   title={off ? off.names.join(" · ") : undefined}
-                  className={`rounded-xl py-1.5 text-center ${date === today ? "bg-ink/6" : ""}`}
+                  className={`pt-1.5 pb-3.5 text-center ${date === today ? "bg-timesheet-grey rounded-t-[14px]" : ""}`}
                 >
                   <span className="text-sub block text-[11px] font-semibold tracking-[0.08em] uppercase">
                     {weekday}
@@ -125,7 +142,9 @@ export function HoursGrid({
                   <span className="text-ink block text-[26px] leading-[1.1] font-bold">
                     {day}
                   </span>
-                  <span className="text-sub block text-[11px]">{month}</span>
+                  <span className="text-sub block text-[11px]">
+                    {date === today ? "Today" : month}
+                  </span>
                   {off && (
                     <span className="text-brand block truncate px-1 text-[11px] font-semibold">
                       {off.names.join(" · ")}
@@ -134,7 +153,7 @@ export function HoursGrid({
                 </span>
               );
             })}
-            <span className="text-sub text-center text-[11px]">Total</span>
+            <span className="text-sub pb-2 text-center text-[11px]">Total</span>
           </div>
 
           {groups.length === 0 && (
@@ -172,7 +191,8 @@ export function HoursGrid({
 
                     {row.cells.map((cell, day) => {
                       const id = `${row.id}|${day}`;
-                      const isOpen = openCell === id;
+                      const willBeCopied = copied.has(`${row.id}|${cell.date}`);
+                      const isOpen = openCell === id && !willBeCopied;
                       const editable = canEdit(row, cell);
                       const viewable = editable || cell.hours > 0;
                       const { weekday, day: dayNumber, month } = dateParts(cell.date);
@@ -183,9 +203,10 @@ export function HoursGrid({
                             cell={cell}
                             open={isOpen}
                             highlighted={highlight.has(`${row.id}|${cell.date}`)}
+                            willBeCopied={willBeCopied}
                             editable={editable}
                             viewable={viewable}
-                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${calendarNote(cell)}${cell.returned ? ", sent back" : ""}`}
+                            ariaLabel={`${label}, ${row.title}: ${cell.hours ? formatDuration(cell.hours) : "no hours"}${calendarNote(cell)}${cell.returned ? ", sent back" : ""}${willBeCopied ? ", will be copied" : ""}`}
                             onClick={() => setOpenCell(isOpen ? null : id)}
                           />
                           {isOpen && (
@@ -217,14 +238,14 @@ export function HoursGrid({
           ))}
 
           {week.mode === "edit" && addableTasks.length > 0 && (
-            <AddTaskRow tasks={addableTasks} onAdd={onAddTask} />
+            <AddTaskRow tasks={addableTasks} adding={addingTask} onAdd={onAddTask} />
           )}
 
           <div
             className={`${columns} border-row-line mt-2 items-start border-t pt-3`}
           >
             <span className="text-ink font-semibold">Day total</span>
-            {dayTotals.map((hours, day) => {
+            {shownTotals.map((hours, day) => {
               const overtime = dayOvertime(hours);
               return (
                 <span key={days[day]} className="text-center">
@@ -277,6 +298,7 @@ function CellButton({
   cell,
   open,
   highlighted,
+  willBeCopied,
   editable,
   viewable,
   ariaLabel,
@@ -286,6 +308,8 @@ function CellButton({
   open: boolean;
   /** A meeting picked in the calendar goes here */
   highlighted: boolean;
+  /** The preview of a copy fills this cell: not saved yet, so not a button */
+  willBeCopied: boolean;
   editable: boolean;
   viewable: boolean;
   ariaLabel: string;
@@ -310,6 +334,18 @@ function CellButton({
   const tooltip = fromCalendar
     ? `${formatDuration(cell.hours)}${calendarNote(cell)}`
     : undefined;
+
+  if (willBeCopied) {
+    return (
+      <span
+        role="img"
+        aria-label={ariaLabel}
+        className={`${base} border-ink bg-ink/4 text-ink grid place-items-center border-[1.5px] border-dashed`}
+      >
+        {hoursText}
+      </span>
+    );
+  }
 
   if (!viewable) {
     // Nothing to see and nothing to change, e.g. a future day
@@ -357,9 +393,12 @@ function CellButton({
 /** "+ Add a task": a task from one of your projects that isn't a row yet */
 function AddTaskRow({
   tasks,
+  adding,
   onAdd,
 }: {
   tasks: TaskOption[];
+  /** The task just picked is being saved */
+  adding: boolean;
   onAdd: (task: TaskOption) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -386,8 +425,11 @@ function AddTaskRow({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="focus-ring border-ink/20 text-body min-h-11 rounded-xl border border-dashed px-3.5 text-[12.5px]"
+        aria-disabled={adding || undefined}
+        onClick={() => {
+          if (!adding) setOpen(!open);
+        }}
+        className="focus-ring border-ink/20 text-body min-h-11 rounded-xl border border-dashed px-3.5 text-[12.5px] aria-disabled:opacity-60"
       >
         + Add a task
       </button>

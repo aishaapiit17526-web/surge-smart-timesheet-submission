@@ -130,8 +130,8 @@ describe("overtime", () => {
         name: "Internal",
         sub: "",
         rows: [
-          { id: "a", ref: null, key: null, title: "A", sub: "", cells: [1, 2, 0, 0, 0].map(cell) },
-          { id: "b", ref: null, key: null, title: "B", sub: "", cells: [0.25, 0, 0, 0, 3].map(cell) },
+          { id: "a", ref: null, source: null, key: null, title: "A", sub: "", cells: [1, 2, 0, 0, 0].map(cell) },
+          { id: "b", ref: null, source: null, key: null, title: "B", sub: "", cells: [0.25, 0, 0, 0, 3].map(cell) },
         ],
       },
     ];

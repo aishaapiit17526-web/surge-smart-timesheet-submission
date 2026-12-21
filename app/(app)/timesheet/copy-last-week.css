@@ -1,0 +1,131 @@
+/*
+ * The "Copy last week" bar on My timesheet: flat, in the same grey as
+ * today's column heading (--timesheet-grey in app/globals.css).
+ */
+.copy-bar {
+  --copy-edge: rgba(40, 34, 46, 0.12);
+  --copy-line: rgba(40, 34, 46, 0.16);
+  --copy-disabled: #77757c;
+  position: relative;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  background: var(--timesheet-grey);
+  box-shadow: inset 0 0 0 1px var(--copy-edge);
+  color: var(--ink);
+}
+:where(.dark) .copy-bar {
+  --copy-edge: var(--field-border);
+  --copy-line: var(--field-border);
+  --copy-disabled: var(--sub);
+}
+
+/* Opens by growing in height; its one child is cut off until it fits */
+.copy-grow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.32s cubic-bezier(0.3, 0, 0.1, 1);
+}
+.copy-grow-tasks {
+  /* The line above the tasks */
+  box-shadow: inset 0 1px 0 var(--copy-line);
+  transition-duration: 0.24s;
+}
+.copy-grow[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.copy-grow > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.copy-bar-row {
+  display: flex;
+  min-height: 54px;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 28px;
+  padding-left: 18px;
+}
+.copy-bar-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 44px;
+}
+
+.copy-bar-choice {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.copy-bar-choice small {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 400;
+}
+.copy-bar-choice:has(input:disabled),
+.copy-bar-choice:has(input:disabled) small {
+  color: var(--copy-disabled);
+}
+.copy-bar-choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.copy-bar-choice input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.copy-bar-actions {
+  display: flex;
+  min-width: 0;
+  height: 54px;
+  margin-left: auto;
+}
+.copy-bar-actions button {
+  width: 96px;
+  border-left: 1px solid var(--copy-line);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.copy-bar-actions button:last-child {
+  width: 176px;
+  border-radius: 0 16px 16px 0;
+  font-weight: 600;
+}
+.copy-bar-actions button:disabled {
+  color: var(--copy-disabled);
+}
+.copy-bar-actions button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+
+.copy-bar-tasks {
+  display: flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  column-gap: 28px;
+  margin: 0;
+  padding: 0 18px;
+  list-style: none;
+}
+.copy-bar-tasks .copy-bar-choice {
+  padding-block: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-grow {
+    transition: none;
+  }
+}

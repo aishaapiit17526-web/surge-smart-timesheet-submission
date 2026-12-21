@@ -340,6 +340,7 @@ model Timesheet {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   entries     TimesheetEntry[]
+  tasks       TimesheetTask[]
 
   // Approvals: +1 on every submit and resubmit, so a decision made on an
   // older version of the week is refused (lib/timesheet/approval-*.ts)
@@ -348,6 +349,19 @@ model Timesheet {
   entryReturns      TimesheetEntryReturn[]
 
   @@unique([employeeId, weekStart])
+}
+
+// A task the person added to a week as a row ("+ Add a task", or copied from
+// an earlier week). It keeps the row there while it has no hours yet.
+model TimesheetTask {
+  timesheetId String
+  timesheet   Timesheet   @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  taskId      String
+  task        ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+
+  @@id([timesheetId, taskId])
+  @@index([taskId])
 }
 
 model TimesheetEntry {
@@ -404,6 +418,7 @@ model ProjectTask {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   entries     TimesheetEntry[]
+  timesheets  TimesheetTask[]
 
   @@unique([projectId, key])
   @@index([assigneeId, isActive])

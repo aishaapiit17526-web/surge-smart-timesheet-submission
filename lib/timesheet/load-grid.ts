@@ -12,6 +12,7 @@ import {
   type GridWeek,
   type InternalCategory,
   type TaskOption,
+  type TaskSource,
   type WeekChip,
 } from "./grid";
 import { loadLoggableProjects } from "./load";
@@ -57,7 +58,7 @@ type TaskInfo = {
   key: string | null;
   title: string;
   status: string | null;
-  source: "JIRA" | "MANUAL" | "CALENDAR";
+  source: TaskSource;
   projectId: string;
 };
 
@@ -106,6 +107,22 @@ export async function loadTimesheetGrid(
               },
             },
             notes: { orderBy: { position: "asc" } },
+          },
+        },
+        // Tasks the person added as rows, with or without hours
+        tasks: {
+          select: {
+            task: {
+              select: {
+                id: true,
+                key: true,
+                title: true,
+                status: true,
+                source: true,
+                projectId: true,
+                isActive: true,
+              },
+            },
           },
         },
       },
@@ -262,6 +279,7 @@ export async function loadTimesheetGrid(
           row: {
             id: `task:${task.id}`,
             ref: { taskId: task.id },
+            source: task.source,
             key: task.key,
             title: task.title,
             sub: taskSub(task, projectInfo.get(task.projectId)?.name),
@@ -280,6 +298,7 @@ export async function loadTimesheetGrid(
         row = {
           id: `cat:${category}`,
           ref: { category },
+          source: null,
           key: null,
           title: info.label,
           sub: info.hint,
@@ -293,6 +312,13 @@ export async function loadTimesheetGrid(
     if (fillable) {
       for (const task of myTasks) rowForTask(task);
       for (const category of INTERNAL_CATEGORIES) rowForCategory(category.value);
+    }
+
+    if (mode === "edit") {
+      for (const { task } of timesheet?.tasks ?? []) {
+        // Without hours, a closed task or one of a project the person left goes
+        if (task.isActive && projectIds.has(task.projectId)) rowForTask(task);
+      }
     }
 
     for (const entry of timesheet?.entries ?? []) {
@@ -320,6 +346,7 @@ export async function loadTimesheetGrid(
             row: {
               id: `old:${oldRows.size}`,
               ref: null,
+              source: null,
               key: null,
               title: entry.title || "Earlier entry",
               sub: "Logged on the old calendar",

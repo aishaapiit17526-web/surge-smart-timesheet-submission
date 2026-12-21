@@ -12,24 +12,30 @@ import {
 import { CalendarIcon, TickIcon } from "@/components/layout/icons";
 import type { JiraTaskSyncResult } from "@/lib/connectors/jira-shared";
 import { isAddable, type CalendarItem } from "@/lib/timesheet/calendar-suggestions";
+import { previewCopy } from "@/lib/timesheet/copy-week";
 import {
   STANDARD_WEEK_HOURS,
   formatCellHours,
   formatDuration,
   gridDayTotals,
   weekOvertime,
-  type GridGroup,
   type GridWeek,
   type TaskOption,
 } from "@/lib/timesheet/grid";
 import {
   shortDate,
   submitReminderAt,
-  weekDates,
   weekRangeLabel,
 } from "@/lib/timesheet/week";
-import { recallWeek, resubmitTimesheet, submitTimesheet } from "./actions";
+import {
+  addWeekTask,
+  copyWeek,
+  recallWeek,
+  resubmitTimesheet,
+  submitTimesheet,
+} from "./actions";
 import { CalendarPane } from "./calendar-pane";
+import { CopyBar, CopyLastWeekButton, useCopyLastWeek } from "./copy-last-week";
 import { HoursGrid } from "./hours-grid";
 import { SubmitQuestion } from "./submit-question";
 import { WeekPicker } from "./week-picker";
@@ -67,15 +73,15 @@ export function TimesheetScreen({
   jira: JiraTaskSyncResult;
 }) {
   const [selected, setSelected] = useState(openWeek);
-  // Task rows added with "+ Add a task", per week, until hours are saved
-  const [addedTasks, setAddedTasks] = useState<Record<string, TaskOption[]>>({});
   const [message, setMessage] = useState("");
   // "Are you sure you want to submit this timesheet?"
   const [asking, setAsking] = useState(false);
-  // The pop-up straight after submitting or recalling
+  // The pop-up straight after submitting, recalling or copying
   const [toast, setToast] = useState<WeekToastContent | null>(null);
   const [submitting, startSubmitting] = useTransition();
   const [recalling, startRecalling] = useTransition();
+  const [copying, startCopying] = useTransition();
+  const [addingTask, startAddingTask] = useTransition();
 
   const heading = useRef<HTMLHeadingElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -92,18 +98,25 @@ export function TimesheetScreen({
   const calendarButton = useRef<HTMLButtonElement>(null);
 
   const week = weeks.find((item) => item.weekStart === selected) ?? weeks[0];
-  const groups = withAddedTasks(week, addedTasks[week.weekStart] ?? []);
-  const dayTotals = gridDayTotals(groups);
+  const dayTotals = gridDayTotals(week.groups);
   const total = dayTotals.reduce((sum, hours) => sum + hours, 0);
   const target = week.targetHours;
   const overtime = weekOvertime(dayTotals, target);
 
   const shownTaskIds = new Set(
-    groups.flatMap((group) =>
+    week.groups.flatMap((group) =>
       group.rows.flatMap((row) => (row.ref?.taskId ? [row.ref.taskId] : [])),
     ),
   );
   const addableTasks = taskOptions.filter((task) => !shownTaskIds.has(task.taskId));
+
+  // "Copy last week": its bar, and the preview in the table while it is open
+  const copy = useCopyLastWeek(week, weeks, taskOptions, today);
+  const { plan: copyPlan, open: copyOpen, hide: hideCopy, setTicks } = copy;
+  const copyBarId = useId();
+  const copyButton = useRef<HTMLButtonElement>(null);
+  // The week being copied to, unless the person has moved to another one
+  const copyingWeek = useRef<string | null>(null);
 
   // Past weeks with time in them, still not submitted after Friday 18:00.
   // Empty weeks (nothing logged) don't get a reminder.
@@ -133,13 +146,14 @@ export function TimesheetScreen({
   }, [submitting, recalling, week.weekStart]);
 
   // Leaving the page only hides it, so its state would still be there when
-  // the person comes back: the pop-up and the question shouldn't be
+  // the person comes back: the pop-up, question and copy bar shouldn't be
   useLayoutEffect(
     () => () => {
       setToast(null);
       setAsking(false);
+      setTicks(null);
     },
-    [],
+    [setTicks],
   );
 
   const calendarItems = calendar ? (calendar[week.weekStart] ?? []) : null;
@@ -170,6 +184,8 @@ export function TimesheetScreen({
     setToast(null);
     setPicked([]);
     setFocusedItem(null);
+    hideCopy();
+    copyingWeek.current = null;
   }
 
   function closeCalendar() {
@@ -221,6 +237,38 @@ export function TimesheetScreen({
     });
   }
 
+  function closeCopy() {
+    hideCopy();
+    copyButton.current?.focus({ preventScroll: true });
+  }
+
+  function copyFromEarlierWeek() {
+    if (copying) return;
+    setMessage("");
+    setToast(null);
+    copyingWeek.current = week.weekStart;
+    startCopying(async () => {
+      const result = await copyWeek(copy.input);
+      startTransition(() => {
+        if (result.ok) {
+          if (copyingWeek.current === week.weekStart) closeCopy();
+          setToast({ kind: "copied", weekStart: week.weekStart });
+        } else setMessage(result.error);
+      });
+    });
+  }
+
+  function addTask(task: TaskOption) {
+    setMessage("");
+    startAddingTask(async () => {
+      const result = await addWeekTask({
+        weekStart: week.weekStart,
+        taskId: task.taskId,
+      });
+      if (!result.ok) startTransition(() => setMessage(result.error));
+    });
+  }
+
   function closeToast() {
     setToast(null);
     const target =
@@ -258,7 +306,10 @@ export function TimesheetScreen({
                   ref={submitButton}
                   type="button"
                   onClick={() => {
-                    if (!submitting) setAsking(true);
+                    if (submitting || copying) return;
+                    // Only saved hours are submitted, not a preview
+                    hideCopy();
+                    setAsking(true);
                   }}
                   disabled={total === 0}
                   // Not `disabled` while submitting: that would lose the focus
@@ -419,19 +470,48 @@ export function TimesheetScreen({
           <HoursGrid
             key={week.weekStart}
             week={week}
-            groups={groups}
+            groups={copyOpen && copyPlan ? previewCopy(week, copyPlan) : week.groups}
             dayTotals={dayTotals}
             today={today}
             addableTasks={addableTasks}
             jiraNote={jiraNote(jira)}
             highlight={highlight}
-            compact={calendarOpen}
-            onAddTask={(task) =>
-              setAddedTasks({
-                ...addedTasks,
-                [week.weekStart]: [...(addedTasks[week.weekStart] ?? []), task],
-              })
+            copied={
+              new Set(
+                copyOpen
+                  ? copyPlan?.cells.map((cell) => `${cell.rowId}|${cell.date}`)
+                  : [],
+              )
             }
+            copyButton={
+              copyPlan && (
+                <CopyLastWeekButton
+                  button={copyButton}
+                  open={copyOpen}
+                  barId={copyBarId}
+                  onClick={() => {
+                    if (copying) return;
+                    if (copyOpen) closeCopy();
+                    else copy.show();
+                  }}
+                />
+              )
+            }
+            copyBar={
+              copyPlan && (
+                <CopyBar
+                  id={copyBarId}
+                  copy={copy}
+                  plan={copyPlan}
+                  copying={copying}
+                  onCopy={copyFromEarlierWeek}
+                  onClose={closeCopy}
+                />
+              )
+            }
+            compact={calendarOpen}
+            addingTask={addingTask}
+            onAddTask={addTask}
           />
 
           {week.returnNotes.map((note, index) => (
@@ -503,41 +583,6 @@ function calendarLockedReason(week: GridWeek): string | null {
         ? "This week is approved, so calendar time can't be added."
         : "This week is submitted, so calendar time can't be added.";
   }
-}
-
-/** The week's groups, with rows for tasks added on the page (empty cells) */
-function withAddedTasks(week: GridWeek, added: TaskOption[]): GridGroup[] {
-  if (added.length === 0) return week.groups;
-  const groups = week.groups.map((group) => ({ ...group, rows: [...group.rows] }));
-  for (const task of added) {
-    const already = groups.some((group) =>
-      group.rows.some((row) => row.ref?.taskId === task.taskId),
-    );
-    if (already) continue;
-    const groupId = `project:${task.projectId}`;
-    let group = groups.find((item) => item.id === groupId);
-    if (!group) {
-      group = { id: groupId, name: task.projectName, sub: "project tasks", rows: [] };
-      // Projects go before Internal
-      const internal = groups.findIndex((item) => item.id === "internal");
-      groups.splice(internal === -1 ? groups.length : internal, 0, group);
-    }
-    group.rows.push({
-      id: `task:${task.taskId}`,
-      ref: { taskId: task.taskId },
-      key: task.key,
-      title: task.title,
-      sub: "Added this week",
-      cells: weekDates(week.weekStart).map((date) => ({
-        date,
-        entryId: null,
-        hours: 0,
-        notes: [],
-        returned: null,
-      })),
-    });
-  }
-  return groups;
 }
 
 /** A line next to "Hours by task" only when Jira has a problem, or null */

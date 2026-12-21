@@ -8,14 +8,21 @@ const LENS = { width: 344, height: 52, radius: 26, rim: 17 };
 
 /** What just happened to a week, shown in the pop-up */
 export interface WeekToastContent {
-  kind: "submitted" | "recalled";
+  kind: "submitted" | "recalled" | "copied";
   weekStart: string;
 }
 
+const TEXT: Record<WeekToastContent["kind"], string> = {
+  submitted: "Submitted for approval",
+  recalled: "Recalled. You can edit it again.",
+  copied: "Copied from last week",
+};
+
 /**
- * The pop-up at the bottom right straight after a week is submitted or
- * recalled. It has no timer: it stays until the parent sets `toast` to null,
- * then closes with a short animation. The look is .week-toast in globals.css.
+ * The pop-up at the bottom right straight after a week is submitted,
+ * recalled or copied to. It has no timer: it stays until the parent sets
+ * `toast` to null, then closes with a short animation. The look is
+ * .week-toast in globals.css.
  */
 export function WeekToast({
   toast,
@@ -73,18 +80,16 @@ export function WeekToast({
               />
               <div className="week-toast-row">
                 <span
-                  className={`week-toast-icon ${shown.kind === "submitted" ? "text-[#8ff0b5]" : ""}`}
+                  className={`week-toast-icon ${shown.kind === "recalled" ? "" : "text-[#8ff0b5]"}`}
                 >
-                  {shown.kind === "submitted" ? (
-                    <TickIcon size={20} strokeWidth={2.6} />
-                  ) : (
+                  {shown.kind === "recalled" ? (
                     <UndoIcon size={20} strokeWidth={2.2} />
+                  ) : (
+                    <TickIcon size={20} strokeWidth={2.6} />
                   )}
                 </span>
                 <span className="week-toast-text">
-                  {shown.kind === "submitted"
-                    ? "Submitted for approval"
-                    : "Recalled. You can edit it again."}
+                  {TEXT[shown.kind]}
                 </span>
                 {shown.kind === "submitted" && shown.canRecall && (
                   <button

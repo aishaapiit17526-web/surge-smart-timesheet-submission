@@ -188,11 +188,16 @@ export interface GridCell {
   returned: { reason: string; by: string } | null;
 }
 
+/** Same values as TaskSource in prisma/schema.prisma */
+export type TaskSource = "JIRA" | "MANUAL" | "CALENDAR";
+
 export interface GridRow {
   /** "task:<id>", "cat:MEETING" or "old:<n>" */
   id: string;
   /** null for old calendar entries, which can't be changed on the grid */
   ref: RowRef | null;
+  /** Where a task came from; null for internal categories and old entries */
+  source: TaskSource | null;
   /** The Jira issue key, e.g. "EDU-1", or null */
   key: string | null;
   title: string;

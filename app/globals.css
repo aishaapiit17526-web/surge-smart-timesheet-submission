@@ -133,6 +133,9 @@
   --question-line: rgba(40, 34, 46, 0.16);
   --question-hover: rgba(40, 34, 46, 0.06);
 
+  /* My timesheet: one grey for today's column heading and the copy bar */
+  --timesheet-grey: #dcdce0;
+
   /* "Active" status pill and its glowing dot */
   --status-active-text: #14532d;
   --status-active-bg: rgba(22, 163, 74, 0.12);
@@ -218,6 +221,8 @@
   --question-line: rgba(255, 255, 255, 0.24);
   --question-hover: rgba(255, 255, 255, 0.08);
 
+  --timesheet-grey: rgba(255, 255, 255, 0.06);
+
   --status-active-text: #86efac;
   --status-active-bg: rgba(34, 197, 94, 0.14);
   --status-active-dot: #4ade80;
@@ -260,6 +265,7 @@
   --color-avatar-ring: var(--avatar-ring);
   --color-dialog-bg: var(--dialog-bg);
   --color-backdrop: var(--backdrop);
+  --color-timesheet-grey: var(--timesheet-grey);
 
   --shadow-nav-active: var(--nav-active-shadow);
   --shadow-button-red: var(--button-red-shadow);

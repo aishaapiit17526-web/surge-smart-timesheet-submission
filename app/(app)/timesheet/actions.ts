@@ -45,6 +45,11 @@ import {
   addCalendarTime as addCalendarTimeFor,
   removeCalendarTime as removeCalendarTimeFor,
 } from "@/server/timesheet/calendar-time";
+import {
+  addWeekTask as addWeekTaskFor,
+  copyWeek as copyWeekFor,
+  type CopyWeekInput,
+} from "@/server/timesheet/copy-week";
 
 /*
  * Server Actions for My timesheet. The browser calls these, but anyone can
@@ -561,6 +566,30 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
 
   refresh();
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Filling in a week: tasks and hours from an earlier week, and added tasks
+// (server/timesheet/copy-week.ts)
+// ---------------------------------------------------------------------------
+
+/** Copies the chosen tasks and hours from the latest earlier week */
+export async function copyWeek(input: CopyWeekInput): Promise<ActionResult> {
+  const employee = await requireEmployee();
+  const result = await copyWeekFor(employee.id, input);
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Adds one of the person's project tasks to a week as a row */
+export async function addWeekTask(input: {
+  weekStart: string;
+  taskId: string;
+}): Promise<ActionResult> {
+  const employee = await requireEmployee();
+  const result = await addWeekTaskFor(employee.id, input);
+  if (result.ok) refresh();
+  return result;
 }
 
 // ---------------------------------------------------------------------------

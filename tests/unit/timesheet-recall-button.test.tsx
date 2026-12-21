@@ -38,6 +38,7 @@ const PENDING: GridWeek = {
         {
           id: "cat:MEETING",
           ref: { category: "MEETING" },
+          source: null,
           key: null,
           title: "Meeting",
           sub: "",
