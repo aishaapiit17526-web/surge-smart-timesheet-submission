@@ -595,6 +595,15 @@ body {
     text-wrap: balance;
   }
 
+  .submit-question-note {
+    position: relative;
+    margin: -10px 0 0;
+    padding: 0 24px 20px;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+  }
+
   .submit-question-answers {
     position: relative;
     display: grid;

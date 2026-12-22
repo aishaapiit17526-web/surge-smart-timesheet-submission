@@ -3,7 +3,14 @@
  * every route handler runs these before touching the database.
  */
 
-import { DEFAULT_KIND, isCommitmentKind, type CommitmentKind } from "./kinds";
+import {
+  DEFAULT_KIND,
+  isCommitmentKind,
+  isTimeSpent,
+  isWorkCategory,
+  type CommitmentKind,
+  type WorkCategory,
+} from "./kinds";
 import { CATEGORIES, type Category } from "./permissions";
 import { isValidDuration, minutesToDuration } from "./reminders";
 import {
@@ -34,6 +41,14 @@ export interface CommitmentInput {
   category: Category;
   /** What the activity is; MEETING when the request does not say. */
   kind: CommitmentKind;
+  /**
+   * Personal commitments only: true = work, so the timesheet counts it;
+   * false = private; null = not said (treated as private).
+   */
+  countsAsWork: boolean | null;
+  /** Personal work only: what it was (null = go by the kind) and for which project */
+  workCategory: WorkCategory | null;
+  workProjectId: string | null;
   projectId: string | null;
   departmentId: string | null;
   title: string;
@@ -185,6 +200,25 @@ export function validateCommitment(body: unknown): Result<CommitmentInput> {
     else errors.kind = "Choose a commitment kind.";
   }
 
+  let countsAsWork: boolean | null = null;
+  if (b.countsAsWork !== undefined && b.countsAsWork !== null) {
+    if (typeof b.countsAsWork !== "boolean")
+      errors.countsAsWork = "Choose Private or Work.";
+    else if (category === "PERSONAL" && isTimeSpent(kind))
+      countsAsWork = b.countsAsWork;
+  }
+  // Private commitments never keep a category or a project
+  let workCategory: WorkCategory | null = null;
+  let workProjectId: string | null = null;
+  if (countsAsWork === true) {
+    if (isWorkCategory(b.workCategory)) workCategory = b.workCategory;
+    else if (b.workCategory != null)
+      errors.workCategory = "Choose an activity category.";
+    if (isId(b.workProjectId)) workProjectId = b.workProjectId;
+    else if (b.workProjectId != null && b.workProjectId !== "")
+      errors.workProjectId = "Choose a project from the list.";
+  }
+
   const title = str(b.title);
   if (!title) errors.title = "Enter a title.";
   else if (title.length > LIMITS.title)
@@ -259,6 +293,9 @@ export function validateCommitment(body: unknown): Result<CommitmentInput> {
     value: {
       category,
       kind,
+      countsAsWork,
+      workCategory,
+      workProjectId,
       projectId,
       departmentId,
       title,

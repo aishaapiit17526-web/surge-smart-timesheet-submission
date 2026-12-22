@@ -32,6 +32,7 @@ import {
   type FingerprintEntry,
 } from "@/lib/timesheet/approval-status";
 import { keepCalendarLinks } from "@/lib/timesheet/calendar-links";
+import { takeOffCellActivities } from "@/server/timesheet/calendar-off";
 import { durationHours, weekRangeLabel } from "@/lib/timesheet/week";
 
 type Tx = Prisma.TransactionClient;
@@ -713,6 +714,7 @@ export async function removeReturnedEntry(
       data: { removedAt: now, correctedAt: now },
     });
     const before = toFingerprintEntry(entry);
+    await takeOffCellActivities(tx, entryId, now);
     await tx.timesheetEntry.delete({ where: { id: entryId } });
     await audit(tx, now, employeeId, "TIMESHEET_ENTRY_REMOVED", entry.timesheetId, {
       actorRole: "Employee",
@@ -769,6 +771,7 @@ export async function correctReturnedCell(
         where: { id: { in: returns.map((r) => r.id) } },
         data: { removedAt: now, correctedAt: now },
       });
+      await takeOffCellActivities(tx, entryId, now);
       await tx.timesheetEntry.delete({ where: { id: entryId } });
       await audit(tx, now, employeeId, "TIMESHEET_ENTRY_REMOVED", entry.timesheetId, {
         actorRole: "Employee",

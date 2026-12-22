@@ -6,6 +6,7 @@
  */
 import {
   MAX_DAY_HOURS,
+  cellCalendarHours,
   gridDayTotals,
   roundHours,
   type GridCell,
@@ -46,10 +47,7 @@ export interface CopyPlan {
 
 /** The cell's hours without the ones that came from the calendar */
 function copyableHours(cell: GridCell): number {
-  const fromCalendar = cell.notes
-    .filter((note) => note.commitmentId)
-    .reduce((sum, note) => sum + note.hours, 0);
-  return roundHours(Math.max(0, cell.hours - fromCalendar));
+  return roundHours(Math.max(0, cell.hours - cellCalendarHours(cell)));
 }
 
 /**

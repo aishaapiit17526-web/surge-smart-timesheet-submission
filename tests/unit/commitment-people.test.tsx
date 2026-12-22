@@ -43,6 +43,7 @@ const scopes: Scopes = {
     DEPARTMENT: [],
     COMPANY: false,
   },
+  workProjects: [],
   isItAdmin: false,
 };
 

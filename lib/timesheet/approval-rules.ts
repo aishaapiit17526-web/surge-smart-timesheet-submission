@@ -76,4 +76,5 @@ export const ENTRY_SOURCE_LABELS: Record<string, string> = {
   JIRA: "Jira",
   GITHUB: "GitHub activity",
   OUTLOOK: "Outlook meeting",
+  CALENDAR: "Calendar",
 };

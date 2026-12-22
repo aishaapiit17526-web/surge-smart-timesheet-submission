@@ -218,6 +218,15 @@ export function CalendarIcon({ size = 18 }: SizedIconProps) {
   return <Svg size={size}>{NAV_ICON_PATHS.calendar}</Svg>;
 }
 
+/** A pencil: hours the person entered or changed themselves */
+export function PencilIcon({ size = 14 }: SizedIconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3" />
+    </Svg>
+  );
+}
+
 /** The "people" outline at any size, e.g. the unassigned-people callout */
 export function PeopleIcon({ size = 19 }: SizedIconProps) {
   return <Svg size={size}>{NAV_ICON_PATHS.people}</Svg>;

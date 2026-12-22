@@ -65,11 +65,8 @@ type TaskInfo = {
   projectId: string;
 };
 
-function taskSub(task: TaskInfo, projectName: string | undefined): string {
-  // One "Project meetings" row per project, so say which project
-  if (task.source === "CALENDAR") {
-    return projectName ? `${projectName} · from the calendar` : "From the calendar";
-  }
+function taskSub(task: TaskInfo): string {
+  if (task.source === "CALENDAR") return "From the calendar";
   const from = task.source === "JIRA" ? "Jira" : "Added by the PM";
   return task.status ? `${from} · ${task.status}` : from;
 }
@@ -285,7 +282,7 @@ export async function loadTimesheetGrid(
             source: task.source,
             key: task.key,
             title: task.title,
-            sub: taskSub(task, projectInfo.get(task.projectId)?.name),
+            sub: taskSub(task),
             cells: emptyCells(days),
           },
         };
@@ -368,6 +365,12 @@ export async function loadTimesheetGrid(
       cell.notes.push(...notes);
       // Old rows can hold several entries a day; only grid cells keep the id
       cell.entryId = row.ref ? entry.id : null;
+      if (row.ref && entry.source === "CALENDAR") {
+        cell.calendar = {
+          hours: Number(entry.calendarHours ?? 0),
+          edited: entry.editedByUser,
+        };
+      }
       cell.returned = returnedEntries.get(entry.id) ?? cell.returned;
     }
 

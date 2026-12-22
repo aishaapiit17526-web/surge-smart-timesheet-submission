@@ -5,7 +5,6 @@ import { Prisma } from "@/generated/prisma/client";
 import { isJiraIssueKey, jiraSourceRef } from "@/lib/connectors/jira-shared";
 import { requireEmployee } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { keepCalendarLinks } from "@/lib/timesheet/calendar-links";
 import { loadLoggableProjects } from "@/lib/timesheet/load";
 import {
   TIME_ZONE,
@@ -42,9 +41,16 @@ import {
   submitForApproval,
 } from "@/server/timesheet-approvals/workflow";
 import {
-  addCalendarTime as addCalendarTimeFor,
-  removeCalendarTime as removeCalendarTimeFor,
+  chooseOverlap,
+  classifyPersonalItem,
+  decideCalendarItem,
+  reviewCalendarCell,
+  syncCalendarWeek,
+  type CalendarChoice,
+  type CalendarTimeResult,
+  type ReviewChoice,
 } from "@/server/timesheet/calendar-time";
+import { saveDraftCell } from "@/server/timesheet/save-cell";
 import {
   addWeekTask as addWeekTaskFor,
   copyWeek as copyWeekFor,
@@ -476,94 +482,18 @@ export async function saveCell(input: SaveCellInput): Promise<ActionResult> {
     return { ok: true };
   }
 
-  // 5b. A draft, or a week sent back as a whole
-  if (timesheet && !isWeekEditable(timesheet.status)) {
-    return {
-      ok: false,
-      error: "This week has been approved, so its time can't be changed.",
-    };
-  }
-
-  if (hours === 0) {
-    if (existing) {
-      await prisma.timesheetEntry.delete({ where: { id: existing.id } });
-    }
-    refresh();
-    return { ok: true };
-  }
-
-  const sheet =
-    timesheet ??
-    (await prisma.timesheet.upsert({
-      where: {
-        employeeId_weekStart: {
-          employeeId: employee.id,
-          weekStart: toDbDate(input.weekStart),
-        },
-      },
-      update: {},
-      create: { employeeId: employee.id, weekStart: toDbDate(input.weekStart) },
-    }));
-
-  // Notes from the calendar keep their link; the browser can't make new ones
-  const toRows = (saved: { commitmentId: string | null; scheduleVersion: number | null }[]) =>
-    keepCalendarLinks(notes, saved).map((note, position) => ({
-      hours: note.hours,
-      text: note.text,
-      position,
-      commitmentId: note.commitmentId,
-      scheduleVersion: note.scheduleVersion,
-    }));
-  try {
-    await prisma.$transaction(async (tx) => {
-      if (existing) {
-        const saved = await tx.timesheetEntryNote.findMany({
-          where: { entryId: existing.id },
-          select: { commitmentId: true, scheduleVersion: true },
-        });
-        const noteRows = toRows(saved);
-        await tx.timesheetEntryNote.deleteMany({ where: { entryId: existing.id } });
-        await tx.timesheetEntry.update({
-          where: { id: existing.id },
-          data: {
-            hours,
-            title: row.title,
-            description,
-            notes: { create: noteRows },
-          },
-        });
-      } else {
-        const noteRows = toRows([]);
-        await tx.timesheetEntry.create({
-          data: {
-            timesheetId: sheet.id,
-            projectId: row.projectId,
-            taskId: row.taskId,
-            category: row.category,
-            date: toDbDate(input.date),
-            hours,
-            title: row.title,
-            description,
-            source: row.source,
-            notes: { create: noteRows },
-          },
-        });
-      }
-    });
-  } catch (error) {
-    // Saved twice at once (e.g. a double click): the other save won
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return {
-        ok: false,
-        error: "This day was just saved somewhere else. Reload the page and try again.",
-      };
-    }
-    throw error;
-  }
-
+  // 5b. A draft, or a week sent back as a whole. Checked again in there,
+  // under the timesheet's lock.
+  const result = await saveDraftCell(employee.id, {
+    weekStart: input.weekStart,
+    date: input.date,
+    row,
+    hours,
+    notes,
+  });
+  if (!result.ok) return result;
+  // Calendar time that didn't fit in the day may fit now
+  await syncQuietly(employee, input.weekStart);
   refresh();
   return { ok: true };
 }
@@ -593,30 +523,74 @@ export async function addWeekTask(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Calendar time: meetings from the person's own calendar, added on request
-// (server/timesheet/calendar-time.ts)
+// Calendar time: a week that can still be changed is filled in from the
+// person's own calendar (server/timesheet/calendar-time.ts)
 // ---------------------------------------------------------------------------
 
-/** Adds the chosen meetings from the person's calendar to that week */
-export async function addCalendarTime(input: {
-  weekStart: string;
-  commitmentIds: string[];
-}): Promise<ActionResult> {
+/** The timesheet still works when the calendar can't be read */
+async function syncQuietly(
+  employee: Awaited<ReturnType<typeof requireEmployee>>,
+  weekStart: string,
+) {
+  try {
+    await syncCalendarWeek(employee, weekStart);
+  } catch (error) {
+    console.error("My timesheet: the calendar couldn't be synced", error);
+  }
+}
+
+/** Opening another week on My timesheet: fills it in from the calendar */
+export async function openWeek(weekStart: string): Promise<ActionResult> {
   const employee = await requireEmployee();
-  const result = await addCalendarTimeFor(employee, input);
-  if (result.ok) refresh();
+  if (!isValidDate(weekStart)) return INVALID;
+  await syncQuietly(employee, weekStart);
+  refresh();
+  return { ok: true };
+}
+
+/** Also after a refusal: something changed, so the page must show it */
+function done(result: CalendarTimeResult): ActionResult {
+  refresh();
   return result;
 }
 
-/** Takes one meeting's time back off the person's timesheet */
-export async function removeCalendarTime(input: {
+/** Takes an activity off the timesheet, or puts it on. Not off the calendar. */
+export async function decideActivity(input: {
   weekStart: string;
   commitmentId: string;
+  choice: CalendarChoice;
 }): Promise<ActionResult> {
-  const employee = await requireEmployee();
-  const result = await removeCalendarTimeFor(employee, input);
-  if (result.ok) refresh();
-  return result;
+  return done(await decideCalendarItem(await requireEmployee(), input));
+}
+
+/** Which of the overlapping activities the shared time was for */
+export async function resolveOverlap(input: {
+  weekStart: string;
+  date: string;
+  commitmentId: string;
+  overIds: string[];
+}): Promise<ActionResult> {
+  return done(await chooseOverlap(await requireEmployee(), input));
+}
+
+/** The calendar changed under the person's own hours: whose count? */
+export async function reviewCell(input: {
+  weekStart: string;
+  date: string;
+  row: RowRef;
+  choice: ReviewChoice;
+  calendar: number;
+}): Promise<ActionResult> {
+  return done(await reviewCalendarCell(await requireEmployee(), input));
+}
+
+/** Marks one of the person's own personal commitments as work, or private */
+export async function classifyPersonal(input: {
+  weekStart: string;
+  commitmentId: string;
+  countsAsWork: boolean;
+}): Promise<ActionResult> {
+  return done(await classifyPersonalItem(await requireEmployee(), input));
 }
 
 /**

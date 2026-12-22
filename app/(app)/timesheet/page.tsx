@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import { syncMyJiraTasks } from "@/lib/connectors/jira";
 import { requireEmployee } from "@/lib/permissions";
 import { loadCalendarWeeks } from "@/lib/timesheet/load-calendar-week";
-import { loadTimesheetGrid } from "@/lib/timesheet/load-grid";
+import { PAST_WEEKS, loadTimesheetGrid } from "@/lib/timesheet/load-grid";
 import {
   TIME_ZONE,
+  addDays,
   isValidDate,
   localDateTime,
   mondayOf,
 } from "@/lib/timesheet/week";
+import { syncCalendarWeek } from "@/server/timesheet/calendar-time";
 import { TimesheetScreen } from "./timesheet-screen";
 
 export const metadata: Metadata = { title: "My timesheet" };
@@ -28,6 +30,21 @@ export default async function TimesheetPage({
   const currentWeekStart = mondayOf(today);
   // First bring in the person's Jira issues as task rows, then load the grid
   const jira = await syncMyJiraTasks(employee.id, currentWeekStart);
+  // ?week=2026-12-07 (from a notification) opens that week
+  const week = (await searchParams).week;
+  const openWeek =
+    typeof week === "string" &&
+    isValidDate(week) &&
+    mondayOf(week) === week &&
+    week <= currentWeekStart &&
+    week >= addDays(currentWeekStart, -7 * PAST_WEEKS)
+      ? week
+      : currentWeekStart;
+  // Then fill in the week that opens from the person's calendar. Nothing is
+  // written when it is up to date, submitted or approved.
+  await syncCalendarWeek(employee, openWeek).catch((error: unknown) => {
+    console.error("My timesheet: the calendar couldn't be synced", error);
+  });
   const { weeks, taskOptions } = await loadTimesheetGrid(
     employee.id,
     currentWeekStart,
@@ -41,16 +58,6 @@ export default async function TimesheetPage({
     console.error("My timesheet: the calendar couldn't be loaded", error);
     return null;
   });
-
-  // ?week=2026-12-07 (from a notification) opens that week
-  const week = (await searchParams).week;
-  const openWeek =
-    typeof week === "string" &&
-    isValidDate(week) &&
-    mondayOf(week) === week &&
-    weeks.some((item) => item.weekStart === week)
-      ? week
-      : currentWeekStart;
 
   return (
     <TimesheetScreen

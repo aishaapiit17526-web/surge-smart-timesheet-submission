@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
-import { CalendarIcon, CrossIcon, TickIcon } from "@/components/layout/icons";
-import { KIND_LABEL } from "@/lib/calendar/kinds";
+import { CrossIcon, TickIcon } from "@/components/layout/icons";
+import { isTimeSpent } from "@/lib/calendar/kinds";
 import { COLOMBO_OFFSET_MINUTES } from "@/lib/calendar/time";
 import {
-  isAddable,
+  addedSummary,
+  formatMinutes,
   type CalendarItem,
-} from "@/lib/timesheet/calendar-suggestions";
-import { formatDuration, roundHours } from "@/lib/timesheet/grid";
+  type CalendarWeekView,
+} from "@/lib/timesheet/calendar-autofill";
 import { dateParts, shortDate, weekDates, weekRangeLabel } from "@/lib/timesheet/week";
-import { addCalendarTime, removeCalendarTime } from "./actions";
+import { classifyPersonal, decideActivity, type ActionResult } from "./actions";
+import { ActivityButtons, activityStatus, type ActivityChoice } from "./activity-list";
 import "./calendar-pane.css";
 
 const CATEGORY_LABEL: Record<CalendarItem["category"], string> = {
@@ -25,26 +27,25 @@ const CATEGORY_LABEL: Record<CalendarItem["category"], string> = {
 const HOUR_PX = 42;
 const MINUTE_PX = HOUR_PX / 60;
 
-/** Total hours of some items, e.g. what "Add" would put on the timesheet */
-function hoursOf(items: CalendarItem[]): number {
-  return roundHours(items.reduce((sum, item) => sum + item.hours, 0));
-}
+/** What was done, for the status line */
+const DONE: Record<ActivityChoice, string> = {
+  include: "is on your timesheet",
+  remove: "is off your timesheet. It's still on your calendar",
+  notAttended: "is marked as not attended",
+};
 
 /**
  * The person's own calendar for the week shown on My timesheet, beside it.
- * Meetings that are over can be picked, several at once, and added to the
- * timesheet in one go; one already added can be taken off again. The
- * screen keeps which ones are picked, so the timesheet can mark their rows.
+ * Activities that are over are already counted; here the person sees which
+ * ones, why others aren't, and can correct it. Opening it is never needed.
  */
 export function CalendarPane({
   id,
   weekStart,
-  items,
+  view,
   today,
   lockedReason,
-  selected,
-  onSelectedChange,
-  focusedId,
+  focusedKey,
   onFocus,
   onSaved,
   onClose,
@@ -52,15 +53,14 @@ export function CalendarPane({
   id: string;
   weekStart: string;
   /** null when the calendar couldn't be loaded */
-  items: CalendarItem[] | null;
+  view: CalendarWeekView | null;
   today: string;
-  /** Why nothing can be added to this week, or null when it can */
+  /** Why nothing on this week can be changed, or null when it can */
   lockedReason: string | null;
-  selected: string[];
-  onSelectedChange: (ids: string[]) => void;
-  focusedId: string | null;
-  onFocus: (id: string | null) => void;
-  /** Meetings were added or taken off: says so in a toast */
+  /** The key of the activity being looked at */
+  focusedKey: string | null;
+  onFocus: (key: string | null) => void;
+  /** An activity's hours changed: says so in a toast */
   onSaved: (text: string) => void;
   onClose: () => void;
 }) {
@@ -68,57 +68,41 @@ export function CalendarPane({
   const [error, setError] = useState("");
   const [saving, startSaving] = useTransition();
   const days = weekDates(weekStart);
-  const list = items ?? [];
-  const canAdd = lockedReason === null;
+  const list = view?.items ?? [];
+  const canChange = lockedReason === null;
 
   // Focus moves into the calendar when it opens; Escape closes it
   useEffect(() => {
     panel.current?.focus();
   }, []);
 
-  const chosen = list.filter((item) => selected.includes(item.id) && isAddable(item));
-  const ready = list.filter((item) => item.state === "ready");
-  const focused = list.find((item) => item.id === focusedId) ?? null;
+  const focused = list.find((item) => item.key === focusedKey) ?? null;
 
-  function toggle(item: CalendarItem) {
+  function look(item: CalendarItem) {
     setError("");
-    onFocus(item.id);
-    if (!canAdd || !isAddable(item)) return;
-    onSelectedChange(
-      selected.includes(item.id)
-        ? selected.filter((other) => other !== item.id)
-        : [...selected, item.id],
+    onFocus(item.key);
+  }
+
+  function run(change: () => Promise<ActionResult>, done: string) {
+    startSaving(async () => {
+      const result = await change();
+      setError(result.ok ? "" : result.error);
+      if (result.ok) onSaved(done);
+    });
+  }
+
+  function decide(item: CalendarItem, choice: ActivityChoice) {
+    run(
+      () => decideActivity({ weekStart, commitmentId: item.id, choice }),
+      `${item.title} ${DONE[choice]}.`,
     );
   }
 
-  function selectAllReady() {
-    setError("");
-    onSelectedChange([...new Set([...selected, ...ready.map((item) => item.id)])]);
-  }
-
-  function add() {
-    const ids = chosen.map((item) => item.id);
-    const total = hoursOf(chosen);
-    startSaving(async () => {
-      const result = await addCalendarTime({ weekStart, commitmentIds: ids });
-      if (result.ok) {
-        onSelectedChange([]);
-        setError("");
-        onSaved(
-          `${formatDuration(total)} added from ${ids.length === 1 ? "1 meeting" : `${ids.length} meetings`}`,
-        );
-      } else {
-        setError(result.error);
-      }
-    });
-  }
-
-  function remove(item: CalendarItem) {
-    startSaving(async () => {
-      const result = await removeCalendarTime({ weekStart, commitmentId: item.id });
-      setError(result.ok ? "" : result.error);
-      if (result.ok) onSaved("Meeting removed from your timesheet");
-    });
+  function classify(item: CalendarItem, countsAsWork: boolean) {
+    run(
+      () => classifyPersonal({ weekStart, commitmentId: item.id, countsAsWork }),
+      `${item.title} is marked as ${countsAsWork ? "work" : "private"}.`,
+    );
   }
 
   // The hours shown: 08:00 to 18:00, or wider if something is outside them
@@ -132,16 +116,15 @@ export function CalendarPane({
   const allDayHeight = allDayRows * 26 + 4;
 
   let strip: string;
-  if (items === null) strip = "Your calendar couldn't be loaded just now. Your timesheet is fine.";
-  else if (!canAdd) strip = lockedReason;
-  else if (ready.length > 0) {
-    strip = `${ready.length === 1 ? "1 accepted meeting isn't" : `${ready.length} accepted meetings aren't`} on your timesheet yet (${formatDuration(hoursOf(ready))}). Click meetings to pick them.`;
-  } else if (list.some((item) => item.state === "added")) {
-    strip = "Every meeting you accepted this week is on your timesheet.";
+  if (view === null) strip = "Your calendar couldn't be loaded just now. Your timesheet is fine.";
+  else if (!canChange) strip = lockedReason;
+  else if (view.added.activities > 0) {
+    strip = `${addedSummary(view.added)}. Click one to see or change how it's counted.`;
   } else {
-    strip = "No meetings to add this week.";
+    strip = "Meetings, learning and focus time are added to your timesheet when they're over.";
   }
-  const allReadyPicked = ready.every((item) => selected.includes(item.id));
+  const counted = list.filter((item) => item.state === "counted");
+  const others = list.filter((item) => item.state !== "counted");
 
   return (
     <aside
@@ -181,15 +164,6 @@ export function CalendarPane({
 
       <div className="bg-ink/4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3.5 py-2.5">
         <p className="text-ink m-0 min-w-[180px] flex-1 text-[12.5px]">{strip}</p>
-        {canAdd && ready.length > 0 && !allReadyPicked && (
-          <button
-            type="button"
-            onClick={selectAllReady}
-            className="focus-ring border-field-border bg-surface text-ink min-h-9 rounded-full border px-3.5 text-xs font-semibold"
-          >
-            Select all · {formatDuration(hoursOf(ready))}
-          </button>
-        )}
       </div>
 
       {/* Days across, hours down; meetings are buttons in reading order */}
@@ -232,14 +206,12 @@ export function CalendarPane({
                   <div className="relative" style={{ height: allDayHeight }}>
                     {dayAllDay.map((item, index) => (
                       <EventBlock
-                        key={item.id}
+                        key={item.key}
                         item={item}
                         style={{ top: 2 + index * 26, height: 24, left: 0, right: 0 }}
                         lines={1}
-                        picked={selected.includes(item.id)}
-                        focused={focusedId === item.id}
-                        canAdd={canAdd}
-                        onClick={() => toggle(item)}
+                        focused={focusedKey === item.key}
+                        onClick={() => look(item)}
                       />
                     ))}
                   </div>
@@ -255,7 +227,7 @@ export function CalendarPane({
                     const room = clampAt === null ? height : (clampAt - item.startMinutes) * MINUTE_PX;
                     return (
                       <EventBlock
-                        key={item.id}
+                        key={item.key}
                         item={item}
                         style={{
                           top,
@@ -266,10 +238,8 @@ export function CalendarPane({
                           boxShadow: lane > 0 ? "0 0 0 2px var(--surface)" : undefined,
                         }}
                         lines={Math.max(1, Math.floor((room - 6) / 14))}
-                        picked={selected.includes(item.id)}
-                        focused={focusedId === item.id}
-                        canAdd={canAdd}
-                        onClick={() => toggle(item)}
+                        focused={focusedKey === item.key}
+                        onClick={() => look(item)}
                       />
                     );
                   })}
@@ -287,88 +257,23 @@ export function CalendarPane({
         {error}
       </p>
 
-      {focused && !(chosen.length > 0 && selected.includes(focused.id)) && (
+      {focused && (
         <Details
           item={focused}
-          canAdd={canAdd}
-          picked={selected.includes(focused.id)}
+          canChange={canChange}
           saving={saving}
-          onPick={() => toggle(focused)}
-          onRemove={() => remove(focused)}
+          onDecide={decide}
+          onClassify={classify}
         />
       )}
 
-      {chosen.length > 0 ? (
-        <section
-          aria-labelledby={`${id}-picked`}
-          className="bg-ink/4 flex flex-col gap-2.5 rounded-[18px] px-4 py-3.5"
-        >
-          <h3 id={`${id}-picked`} className="text-ink m-0 text-sm font-semibold">
-            {chosen.length === 1 ? "1 meeting picked" : `${chosen.length} meetings picked`} ·{" "}
-            {formatDuration(hoursOf(chosen))}
-          </h3>
-          <ul className="m-0 flex list-none flex-col p-0">
-            {chosen.map((item) => (
-              <li
-                key={item.id}
-                className="border-row-line flex items-start gap-2 border-t py-2 first:border-t-0 first:pt-0"
-              >
-                <span
-                  aria-hidden="true"
-                  data-cat={item.category}
-                  className="ts-cal-dot mt-1 size-2.5 flex-none rounded-[3px]"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="text-ink block text-[13px] font-medium">{item.title}</span>
-                  <span className="text-sub block text-[11.5px]">
-                    {shortDate(item.date)} · {item.timeLabel} → {item.targetLabel}
-                    {item.state === "pending" ? " · not answered" : ""}
-                  </span>
-                </span>
-                <span className="text-ink text-[12.5px] font-semibold whitespace-nowrap">
-                  {formatDuration(item.hours)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onSelectedChange(selected.filter((other) => other !== item.id))}
-                  aria-label={`Unpick ${item.title}`}
-                  className="focus-ring text-sub -mt-1 grid size-8 flex-none place-items-center rounded-full"
-                >
-                  <CrossIcon size={13} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={add}
-              disabled={saving}
-              className="focus-ring bg-brand-strong shadow-button-red inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-[13px] font-semibold text-white disabled:opacity-60"
-            >
-              <CalendarIcon size={16} />
-              {saving ? "Adding…" : `Add ${formatDuration(hoursOf(chosen))} to your timesheet`}
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectedChange([])}
-              disabled={saving}
-              className="focus-ring border-ink/20 text-ink min-h-11 rounded-full border px-4 text-[13px] disabled:opacity-60"
-            >
-              Clear
-            </button>
-          </div>
-        </section>
-      ) : (
-        !focused &&
-        canAdd &&
-        items !== null && (
-          <p className="text-sub m-0 text-[12.5px]">
-            Click the meetings you went to. You can pick several and add them in one go;
-            each one goes on the row shown for it.
-          </p>
-        )
-      )}
+      <ItemList
+        title="Counted on your timesheet"
+        items={counted}
+        focusedKey={focusedKey}
+        onLook={look}
+      />
+      <ItemList title="Not counted" items={others} focusedKey={focusedKey} onLook={look} />
     </aside>
   );
 }
@@ -398,42 +303,82 @@ function layOut(items: CalendarItem[]) {
   return placed;
 }
 
-function stateNote(item: CalendarItem, picked: boolean): string {
-  if (item.state === "added") return "on your timesheet";
-  if (isAddable(item)) return picked ? "picked" : `can be added, ${formatDuration(item.hours)}`;
-  if (item.state === "future") return "not over yet";
-  if (item.state === "covered") return "already counted";
-  return "not added";
+/** Every activity of the week in words: when, how long, where it counts */
+function ItemList({
+  title,
+  items,
+  focusedKey,
+  onLook,
+}: {
+  title: string;
+  items: CalendarItem[];
+  focusedKey: string | null;
+  onLook: (item: CalendarItem) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <h3 className="text-ink m-0 mb-1 text-[13px] font-semibold">
+        {title} <span className="text-sub font-normal">· {items.length}</span>
+      </h3>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {items.map((item) => (
+          <li key={item.key} className="border-row-line border-t">
+            <button
+              type="button"
+              aria-current={focusedKey === item.key || undefined}
+              onClick={() => onLook(item)}
+              className="focus-ring hover:bg-ink/4 aria-[current]:bg-ink/6 flex w-full items-start gap-2 rounded-lg px-1.5 py-2 text-left"
+            >
+              <span
+                aria-hidden="true"
+                data-cat={item.category}
+                className="ts-cal-dot mt-1 size-2.5 flex-none rounded-[3px]"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="text-ink block text-[13px] font-medium wrap-break-word">
+                  {item.title}
+                </span>
+                <span className="text-sub block text-[11.5px]">
+                  {item.activity} · {shortDate(item.date)}, {item.timeLabel}
+                  {item.scopeName ? ` · ${item.scopeName}` : ""}
+                </span>
+              </span>
+              <span
+                className={`flex-none text-right text-[12px] whitespace-nowrap ${item.state === "counted" ? "text-ink font-semibold" : "text-sub"}`}
+              >
+                {activityStatus(item)}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function EventBlock({
   item,
   style,
   lines,
-  picked,
   focused,
-  canAdd,
   onClick,
 }: {
   item: CalendarItem;
   style: CSSProperties;
   lines: number;
-  picked: boolean;
   focused: boolean;
-  canAdd: boolean;
   onClick: () => void;
 }) {
-  const addable = canAdd && isAddable(item);
-  const muted = ["covered", "declined", "info", "focus"].includes(item.state);
+  const counted = item.state === "counted";
   return (
     <button
       type="button"
       data-cat={item.category}
-      data-pending={item.state === "pending" ? "" : undefined}
-      data-muted={muted ? "" : undefined}
+      data-pending={item.unanswered && counted ? "" : undefined}
+      data-muted={counted || item.state === "future" ? undefined : ""}
       data-focused={focused ? "" : undefined}
-      aria-pressed={addable ? picked : undefined}
-      aria-label={`${item.title}, ${shortDate(item.date)}, ${item.timeLabel}: ${stateNote(item, picked)}`}
+      aria-label={`${item.title}, ${shortDate(item.date)}, ${item.timeLabel}: ${counted ? "on your timesheet" : activityStatus(item)}`}
       title={`${item.title} · ${item.timeLabel}`}
       onClick={onClick}
       className="ts-cal-ev"
@@ -442,22 +387,12 @@ function EventBlock({
       <span className="ts-cal-title" style={{ WebkitLineClamp: lines }}>
         {item.title}
       </span>
-      {item.state === "added" && (
+      {counted && (
         <span
           aria-hidden="true"
           className="bg-ink text-background absolute top-[3px] right-[3px] grid size-[13px] place-items-center rounded-full"
         >
           <TickIcon size={9} strokeWidth={3} />
-        </span>
-      )}
-      {addable && (
-        <span
-          aria-hidden="true"
-          className={`absolute top-[3px] right-[3px] grid size-[13px] place-items-center rounded-[3px] border ${
-            picked ? "bg-ink text-background border-ink" : "bg-surface border-current"
-          }`}
-        >
-          {picked && <TickIcon size={9} strokeWidth={3} />}
         </span>
       )}
     </button>
@@ -488,54 +423,47 @@ function NowLine({ firstHour, lastHour }: { firstHour: number; lastHour: number 
 
 function Details({
   item,
-  canAdd,
-  picked,
+  canChange,
   saving,
-  onPick,
-  onRemove,
+  onDecide,
+  onClassify,
 }: {
   item: CalendarItem;
-  canAdd: boolean;
-  picked: boolean;
+  canChange: boolean;
   saving: boolean;
-  onPick: () => void;
-  onRemove: () => void;
+  onDecide: (item: CalendarItem, choice: ActivityChoice) => void;
+  onClassify: (item: CalendarItem, countsAsWork: boolean) => void;
 }) {
   const scope = item.scopeName ? ` · ${item.scopeName}` : "";
+  const canClassify = item.category === "PERSONAL" && isTimeSpent(item.kind);
+  const isWork = item.state !== "private" && item.state !== "unclassified";
   return (
-    <section aria-label="Selected commitment" className="bg-ink/4 rounded-[18px] px-4 py-3.5">
+    <section aria-label="Selected activity" className="bg-ink/4 rounded-[18px] px-4 py-3.5">
       <p className="text-sub m-0 flex items-center gap-2 text-[11.5px]">
         <span aria-hidden="true" data-cat={item.category} className="ts-cal-dot size-2.5 rounded-[3px]" />
         {CATEGORY_LABEL[item.category]}
-        {scope} · {KIND_LABEL[item.kind]}
+        {scope} · {item.activity}
       </p>
       <h3 className="text-ink m-0 mt-1.5 text-[15px] font-semibold">{item.title}</h3>
       <p className="text-ink m-0 mt-0.5 text-[13px]">
         {shortDate(item.date)} · {item.timeLabel}
+        {item.allDay ? "" : ` · ${formatMinutes(item.minutes)}`}
       </p>
-      <p
-        className={`m-0 mt-2 text-[12.5px] ${item.added?.moved ? "text-danger" : "text-body"}`}
-      >
-        {item.reason}
-      </p>
-      {item.state === "added" && canAdd && (
-        <button
-          type="button"
-          onClick={onRemove}
-          disabled={saving}
-          className="focus-ring border-ink/20 text-ink mt-3 min-h-10 rounded-full border px-4 text-[13px] disabled:opacity-60"
-        >
-          {saving ? "Removing…" : "Take it off my timesheet"}
-        </button>
-      )}
-      {isAddable(item) && canAdd && !picked && (
-        <button
-          type="button"
-          onClick={onPick}
-          className="focus-ring bg-ink text-background mt-3 min-h-10 rounded-full px-4 text-[13px] font-semibold"
-        >
-          Pick it · {formatDuration(item.hours)} to {item.targetLabel}
-        </button>
+      <p className="text-body m-0 mt-2 text-[12.5px]">{item.reason}</p>
+      {canChange && (
+        <div className="mt-3 flex flex-wrap gap-1.5 empty:hidden">
+          <ActivityButtons item={item} disabled={saving} onDecide={onDecide} />
+          {canClassify && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => onClassify(item, !isWork)}
+              className="focus-ring border-field-border bg-field-bg text-ink min-h-9 rounded-full border px-3 text-xs disabled:opacity-50"
+            >
+              {isWork ? "Mark as private" : "Count as work"}
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

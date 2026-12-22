@@ -1,5 +1,6 @@
 // Server-only. Commitment mutations: every path re-checks authority,
 // eligibility and strict conflicts inside one locked transaction.
+import { loadLoggableProjects } from "@/lib/timesheet/load";
 import { prisma } from "@/lib/prisma";
 import {
   canCreate,
@@ -68,6 +69,14 @@ function assertNotPast(s: Schedule, now = new Date()) {
       startTime: "This start time has already passed. Choose a later time.",
     });
   }
+}
+
+/** Personal work can only be for a project the person can log time to */
+async function assertLoggable(actor: Actor, projectId: string | null) {
+  if (!projectId) return;
+  const projects = await loadLoggableProjects(actor.employeeId);
+  if (!projects.some((p) => p.id === projectId))
+    throw invalid({ workProjectId: "Choose one of your own projects." });
 }
 
 /** Creator and project PM, only while they still hold authority over this commitment. */
@@ -400,6 +409,7 @@ export async function createCommitment(actor: Actor, body: unknown) {
   if (!schedule.ok) throw invalid(schedule.errors);
   const s = schedule.value;
   assertNotPast(s);
+  await assertLoggable(actor, input.workProjectId);
 
   // Reminder checks: no past or duplicate reminders.
   const target: ReminderTarget = {
@@ -493,6 +503,9 @@ export async function createCommitment(actor: Actor, body: unknown) {
       data: {
         category: input.category,
         kind: input.kind,
+        countsAsWork: input.countsAsWork,
+        workCategory: input.workCategory,
+        workProjectId: input.workProjectId,
         title: input.title,
         description: input.description,
         location: input.location,
@@ -569,6 +582,9 @@ export async function createCommitment(actor: Actor, body: unknown) {
 
 const EDITABLE = [
   "kind",
+  "countsAsWork",
+  "workCategory",
+  "workProjectId",
   "title",
   "description",
   "location",
@@ -584,11 +600,20 @@ export async function updateCommitment(
   return prisma.$transaction(async (tx) => {
     const { c } = await requireManage(tx, actor, id);
     // Category and scope cannot change on edit; reuse stored values for validation.
-    // The kind stays as stored unless the request explicitly sends a new one.
+    // The kind and "counts as work" stay as stored unless the request
+    // explicitly sends a new one.
     const sent = (body ?? {}) as Record<string, unknown>;
     const parsed = validateCommitment({
       ...sent,
       kind: sent.kind == null ? c.kind : sent.kind,
+      countsAsWork: sent.countsAsWork == null ? c.countsAsWork : sent.countsAsWork,
+      workCategory:
+        sent.workCategory !== undefined
+          ? sent.workCategory
+          : sent.kind == null || sent.kind === c.kind
+            ? c.workCategory
+            : null,
+      workProjectId: sent.workProjectId === undefined ? c.workProjectId : sent.workProjectId,
       category: c.category,
       projectId: c.projectId,
       departmentId: c.departmentId,
@@ -596,6 +621,9 @@ export async function updateCommitment(
     });
     if (!parsed.ok) throw invalid(parsed.errors);
     const input = parsed.value;
+    // A project they have left since can stay on it; its hours go to Internal
+    if (input.workProjectId !== c.workProjectId)
+      await assertLoggable(actor, input.workProjectId);
     const schedule = toSchedule(
       input.date,
       input.allDay,
@@ -623,7 +651,8 @@ export async function updateCommitment(
       .map((p) => p.employeeId);
     let overridden: ConflictView[] = [];
     if (scheduleChanged) {
-      assertNotPast(s);
+      // The owner may correct when their own work really was
+      if (c.category !== "PERSONAL") assertNotPast(s);
       await lockEmployees(tx, holding);
       overridden = await checkConflicts(
         tx,
@@ -639,6 +668,9 @@ export async function updateCommitment(
       where: { id },
       data: {
         kind: input.kind,
+        countsAsWork: input.countsAsWork,
+        workCategory: input.workCategory,
+        workProjectId: input.workProjectId,
         title: input.title,
         description: input.description,
         location: input.location,

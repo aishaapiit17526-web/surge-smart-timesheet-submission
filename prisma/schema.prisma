@@ -117,6 +117,8 @@ enum EntrySource {
   JIRA
   GITHUB
   OUTLOOK
+  // Hours filled in from the person's own calendar (TimesheetCalendarItem)
+  CALENDAR
 }
 
 // Time that isn't for a project task. Each is one fixed row on the
@@ -126,14 +128,29 @@ enum InternalCategory {
   TRAINING
   ADMIN
   OTHER
+  // Only shown when there are hours on them
+  RESEARCH
+  DOCUMENTATION
+}
+
+// What a personal commitment that is work was spent on. It decides which
+// timesheet row its hours go to.
+enum WorkCategory {
+  FOCUS
+  MEETING
+  LEARNING
+  RESEARCH
+  DOCUMENTATION
+  TESTING
+  OTHER
 }
 
 // Where a project task came from: Jira, or added by the Project Manager
 enum TaskSource {
   JIRA
   MANUAL
-  // "Project meetings": made on demand when someone adds a project meeting
-  // from their calendar to the timesheet, so the project manager reviews it
+  // "Project meetings", "Development" and so on: made on demand when calendar
+  // time goes to a project, so the project manager reviews it
   CALENDAR
 }
 
@@ -231,6 +248,7 @@ model Project {
   entries          TimesheetEntry[]
   // Calendar (back-relation only, no SQL change)
   commitments      Commitment[]
+  personalWork Commitment[] @relation("CommitmentWorkProject")
   // Timesheet approvals (back-relation only, no SQL change)
   timesheetReviews TimesheetReview[]
   // Timesheet grid: the rows people log hours against
@@ -348,6 +366,9 @@ model Timesheet {
   reviews           TimesheetReview[]
   entryReturns      TimesheetEntryReturn[]
 
+  // Calendar auto-fill (back-relation only, no SQL change)
+  calendarItems TimesheetCalendarItem[]
+
   @@unique([employeeId, weekStart])
 }
 
@@ -392,6 +413,12 @@ model TimesheetEntry {
   // Notes on parts of the hours, e.g. "2 h: Spinner component"
   notes        TimesheetEntryNote[]
 
+  // Calendar auto-fill: the hours the calendar worked out for this cell when
+  // it was last filled in or reviewed. `hours` is what the person submits. A
+  // CALENDAR entry with editedByUser set is never changed by auto-fill again.
+  calendarHours Decimal?                @db.Decimal(4, 2)
+  calendarItems TimesheetCalendarItem[]
+
   @@unique([timesheetId, source, sourceRef])
   @@unique([timesheetId, date, taskId])
   @@unique([timesheetId, date, category])
@@ -408,6 +435,8 @@ model ProjectTask {
   title       String
   status      String? // e.g. "In Progress", as Jira or the PM shows it
   source      TaskSource       @default(MANUAL)
+  // CALENDAR tasks only: which calendar time they hold. null = meetings.
+  workCategory WorkCategory?
   // Who the task is for. Their grid shows it as a row automatically.
   assigneeId  String?
   assignee    EmployeeProfile? @relation("TaskAssignee", fields: [assigneeId], references: [id])
@@ -441,6 +470,46 @@ model TimesheetEntryNote {
   // The commitment's scheduleVersion when it was added, to spot later moves
   scheduleVersion Int?
 
+  @@index([entryId])
+  @@index([commitmentId])
+}
+
+// What the person decided about a calendar activity on their timesheet
+enum CalendarDecision {
+  AUTO // nothing: the rules decide
+  CONFIRMED // "I went" (an unanswered invitation), or put back after removing it
+  REMOVED // taken off the timesheet; the commitment itself is untouched
+  NOT_ATTENDED
+}
+
+// Calendar auto-fill: one calendar activity on one timesheet. Holds what was
+// counted (so the hours can be explained later, also once the week is locked)
+// and what the person decided. No titles: they stay in the calendar.
+model TimesheetCalendarItem {
+  id              String           @id @default(cuid())
+  timesheetId     String
+  timesheet       Timesheet        @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  commitmentId    String? // null once the commitment is deleted
+  commitment      Commitment?      @relation(fields: [commitmentId], references: [id], onDelete: SetNull)
+  part            Int              @default(0) // 0 for the day it starts on, 1 after midnight, ...
+  date            DateTime         @db.Date
+  entryId         String? // the cell its time is in, if any
+  entry           TimesheetEntry?  @relation(fields: [entryId], references: [id], onDelete: SetNull)
+  decision        CalendarDecision @default(AUTO)
+  decidedAt       DateTime?
+  // Overlapping commitments of another project or category this one was
+  // chosen over (commitment ids)
+  overlapWins     String[]         @default([])
+  // As counted at the last sync
+  startsAt        DateTime
+  endsAt          DateTime
+  scheduleVersion Int
+  countedMinutes  Int              @default(0)
+  overlapMinutes  Int              @default(0)
+  syncedAt        DateTime         @default(now())
+
+  // Each activity is on a timesheet once, however often it is synchronised
+  @@unique([timesheetId, commitmentId, part])
   @@index([entryId])
   @@index([commitmentId])
 }
@@ -525,6 +594,14 @@ model Commitment {
   id               String             @id @default(cuid())
   category         CommitmentCategory
   kind             CommitmentKind     @default(MEETING)
+  // Personal commitments only: true = work, counts on the timesheet; false =
+  // private; null = made before this was asked, treated as private.
+  countsAsWork     Boolean?
+  // Personal work only: what it was, and optionally the project it was for.
+  // null = follow the kind. The project's managers see only the hours.
+  workCategory     WorkCategory?
+  workProjectId    String?
+  workProject      Project?           @relation("CommitmentWorkProject", fields: [workProjectId], references: [id], onDelete: SetNull)
   title            String             @db.VarChar(200)
   description      String?            @db.VarChar(4000)
   location         String?            @db.VarChar(300)
@@ -556,12 +633,14 @@ model Commitment {
 
   participants   CommitmentParticipant[]
   timesheetNotes TimesheetEntryNote[]
+  timesheetItems TimesheetCalendarItem[]
   reminderRules  ReminderRule[]
   occurrences    ReminderOccurrence[]
   notifications  CalendarNotification[]
 
   @@index([startsAt, endsAt])
   @@index([projectId])
+  @@index([workProjectId])
   @@index([departmentId])
   @@index([category, status])
 }
